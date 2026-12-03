@@ -1,4 +1,4 @@
--- Active: 1793813862107@@localhost@5432@app_configuration
+-- Active: 1793813862107@@localhost@5432@app
 
 BEGIN;
 

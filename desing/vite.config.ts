@@ -15,7 +15,7 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { "/api": { target: process.env.BACKEND_URL ?? "http://localhost:2003" } },
+    proxy: { "/api": { target: process.env.BACKEND_URL ?? "http://localhost:2005" } },
   },
   build: {
     // El chunk "cloudscape" (librería de terceros, ~310 kB gzip) se cachea entre despliegues;
