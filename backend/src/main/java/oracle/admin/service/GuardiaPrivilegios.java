@@ -3,6 +3,7 @@ package oracle.admin.service;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.Predicate;
 import oracle.admin.model.Permiso;
 import oracle.admin.repository.ResolucionRepository;
 import oracle.admin.repository.RolPermisoRepository;
@@ -26,6 +27,9 @@ import org.springframework.stereotype.Component;
  */
 @Component
 class GuardiaPrivilegios {
+
+    static final String SOLO_ADMIN_ROL_ADMIN = "Solo un ADMINISTRADOR puede gestionar el rol ADMINISTRADOR.";
+    static final String ROL_PROPIO = "No puedes modificar un rol que tienes asignado.";
 
     private final AutorizacionCache autorizacionCache;
     private final ResolucionRepository resolucionRepository;
@@ -52,13 +56,7 @@ class GuardiaPrivilegios {
         if (esSistema(actor)) {
             return;
         }
-        Set<String> propios = permisosDe(actor);
-        for (String p : permisos) {
-            if (!propios.contains(p)) {
-                throw new OperacionNoPermitidaException(
-                        "No puedes conceder ni retirar el permiso '" + p + "' porque no lo tienes.");
-            }
-        }
+        lanzarSi(faltante(permisosDe(actor)::contains, permisos));
     }
 
     /**
@@ -83,24 +81,13 @@ class GuardiaPrivilegios {
         if (esSistema(actor)) {
             return;
         }
-        if (actor.equals(objetivo)) {
-            throw new OperacionNoPermitidaException(
-                    "No puedes gestionar tu propia cuenta desde la administración. Usa tu perfil.");
-        }
-        if (esAdministrador(objetivo) && !esAdministrador(actor)) {
-            throw new OperacionNoPermitidaException("Solo un ADMINISTRADOR puede gestionar a otro ADMINISTRADOR.");
-        }
-        Set<String> delObjetivo = new HashSet<>(resolucionRepository.nombresPermitidos(objetivo));
-        if (!permisosDe(actor).containsAll(delObjetivo)) {
-            throw new OperacionNoPermitidaException(
-                    "No puedes gestionar a este usuario: tiene permisos que tú no tienes.");
-        }
+        lanzarSi(motivoAutoridadSobre(actor(actor), objetivo));
     }
 
     /** Solo un ADMINISTRADOR asigna, quita o amplia el rol ADMINISTRADOR. */
     void exigirAdministradorSiRolAdmin(Long actor, String nombreRol) {
         if (!esSistema(actor) && Protecciones.esRolAdministrador(nombreRol) && !esAdministrador(actor)) {
-            throw new OperacionNoPermitidaException("Solo un ADMINISTRADOR puede gestionar el rol ADMINISTRADOR.");
+            throw new OperacionNoPermitidaException(SOLO_ADMIN_ROL_ADMIN);
         }
     }
 
@@ -111,7 +98,7 @@ class GuardiaPrivilegios {
         }
         boolean propio = usuarioRolRepository.existsByUsuarioIdAndRolId(actor, rolId);
         if (propio) {
-            throw new OperacionNoPermitidaException("No puedes modificar un rol que tienes asignado.");
+            throw new OperacionNoPermitidaException(ROL_PROPIO);
         }
     }
 
@@ -123,6 +110,87 @@ class GuardiaPrivilegios {
         if (resolucionRepository.recibiriaPermiso(actor, permisoId)) {
             throw new OperacionNoPermitidaException(
                     "No puedes activar un permiso que tú mismo recibirías. Pídeselo a un ADMINISTRADOR.");
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Decisiones sin excepcion, para tableros y lotes: la foto del actor se
+    // toma una vez y cada ficha se juzga con las MISMAS reglas y mensajes
+    // que los exigir* de arriba (que delegan en estas funciones).
+    // ------------------------------------------------------------------
+
+    /** Foto del actor: si es el sistema, si es ADMINISTRADOR y sus permisos. */
+    record Actor(Long id, boolean sistema, boolean administrador, Set<String> permisos) {
+
+        boolean tiene(String permiso) {
+            return sistema || permisos.contains(permiso);
+        }
+    }
+
+    Actor actor(Long id) {
+        if (esSistema(id)) {
+            return new Actor(id, true, true, Set.of());
+        }
+        return new Actor(id, false, esAdministrador(id), permisosDe(id));
+    }
+
+    /** Motivo por el que el actor no puede gestionar al usuario objetivo (null = puede). */
+    String motivoAutoridadSobre(Actor actor, Long objetivo) {
+        if (actor.sistema()) {
+            return null;
+        }
+        if (actor.id().equals(objetivo)) {
+            return "No puedes gestionar tu propia cuenta desde la administración. Usa tu perfil.";
+        }
+        if (!actor.administrador() && esAdministrador(objetivo)) {
+            return "Solo un ADMINISTRADOR puede gestionar a otro ADMINISTRADOR.";
+        }
+        Set<String> delObjetivo = new HashSet<>(resolucionRepository.nombresPermitidos(objetivo));
+        if (!actor.permisos().containsAll(delObjetivo)) {
+            return "No puedes gestionar a este usuario: tiene permisos que tú no tienes.";
+        }
+        return null;
+    }
+
+    /** Quien no es ADMINISTRADOR no altera un rol que tiene (null = puede). */
+    String motivoRolAjeno(Actor actor, Long rolId) {
+        if (actor.administrador()) {
+            return null;
+        }
+        return usuarioRolRepository.existsByUsuarioIdAndRolId(actor.id(), rolId) ? ROL_PROPIO : null;
+    }
+
+    /** Primer permiso que el actor no tiene, como mensaje (null = los tiene todos). */
+    static String faltante(Predicate<String> tiene, Collection<String> permisos) {
+        for (String p : permisos) {
+            if (!tiene.test(p)) {
+                return "No puedes conceder ni retirar el permiso '" + p + "' porque no lo tienes.";
+            }
+        }
+        return null;
+    }
+
+    /** Solo un ADMINISTRADOR toca el rol ADMINISTRADOR (null = puede). */
+    static String motivoRolAdmin(Actor actor, String nombreRol) {
+        return Protecciones.esRolAdministrador(nombreRol) && !actor.administrador() ? SOLO_ADMIN_ROL_ADMIN : null;
+    }
+
+    /**
+     * Permisos de un rol que el actor tendria que poseer para darlo: un
+     * ADMINISTRADOR no necesita los inactivos (misma regla que
+     * exigirPoseerPermisosDeRol).
+     */
+    static String motivoPoseerRol(Actor actor, Collection<String> activos, Collection<String> inactivos) {
+        if (actor.sistema()) {
+            return null;
+        }
+        String motivo = faltante(actor::tiene, activos);
+        return motivo != null || actor.administrador() ? motivo : faltante(actor::tiene, inactivos);
+    }
+
+    static void lanzarSi(String motivo) {
+        if (motivo != null) {
+            throw new OperacionNoPermitidaException(motivo);
         }
     }
 

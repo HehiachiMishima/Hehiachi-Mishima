@@ -1,0 +1,14 @@
+@use 'design' as d;
+
+/*
+ * Tablero dentro de un diálogo. Desde lg el alto es fijo: solo se desplazan por dentro el
+ * catálogo y la columna del destino, sin un segundo scroll en el cuerpo del diálogo (16,25 rem
+ * es lo que ocupan cabecera, márgenes y pie). Debajo de lg el tablero se apila y desplaza el
+ * cuerpo del diálogo (alto automático).
+ */
+@include d.bp('lg') {
+  .tablero-modal {
+    height: min(31.25rem, calc(100dvh - 16.25rem));
+    min-height: 20rem;
+  }
+}

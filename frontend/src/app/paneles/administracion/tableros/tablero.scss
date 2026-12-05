@@ -1,0 +1,630 @@
+@use 'design' as d;
+
+/*
+ * Tableros de accesos, consola plana. La distribución es la de los tableros de arrastre:
+ *   barra (buscador · coincidencias · acciones de la selección)
+ *   atajos (una por columna del catálogo, resalta la que está a la vista)
+ *   aviso (estado en vivo para lectores de pantalla)
+ *   tablero: catálogo a la izquierda (columnas por acción con scroll en dos ejes y cabeceras
+ *   fijas) y el destino a la derecha (el rol / el usuario / concedidos y denegados).
+ * Debajo de lg todo se apila, el destino primero, y desplaza el cuerpo del diálogo.
+ * Lo comparten los tres tableros; cada uno agrega lo suyo en su propio SCSS.
+ */
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: d.space('2');
+  min-height: 0;
+}
+
+/* ---------- Barra: buscador, coincidencias y acciones de la selección ---------- */
+.tp-barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: d.space('2') d.space('3');
+
+  &__buscar {
+    flex: 1 1 16rem;
+    min-width: 0;
+    max-width: 26rem;
+  }
+
+  &__conteo {
+    @include d.type('mono-00-caps');
+    color: d.color('text-muted');
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__seleccion {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: d.space('2');
+    margin-left: auto;
+  }
+}
+
+/* ---------- Atajos: una por columna del catálogo ---------- */
+.tp-atajos {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: d.space('1');
+}
+
+.tp-atajo {
+  display: flex;
+  align-items: center;
+  gap: d.space('2');
+  min-width: 0;
+  min-height: d.layout('control-height-sm');
+  padding: 0 d.space('2') 0 0;
+  font: inherit;
+  color: d.color('text-muted');
+  text-align: left;
+  cursor: pointer;
+  background: d.color('surface');
+  border: 1px solid d.color('border-strong');
+  transition:
+    border-color d.motion('fast') d.motion('easing'),
+    color d.motion('fast') d.motion('easing');
+
+  &:hover {
+    color: d.color('text-strong');
+    border-color: d.color('text-faint');
+  }
+
+  &:focus-visible {
+    outline: 2px solid d.color('focus');
+    outline-offset: 2px;
+  }
+
+  &__letra {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    align-self: stretch;
+    justify-content: center;
+    min-width: 1.75rem;
+    padding: 0 d.space('1');
+    @include d.type('mono-00-caps');
+    color: d.color('text-strong');
+    background: d.color('surface-muted');
+    border-right: 1px solid d.color('border');
+  }
+
+  &__titulo {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    @include d.type('body-00-medium');
+    text-overflow: ellipsis;
+    white-space: nowrap; /* responsive:ok una palabra; se acorta con «…» y el aria-label la dice entera */
+  }
+
+  &__conteo {
+    flex: none;
+    min-width: 1.5rem;
+    padding: 0 d.space('1');
+    @include d.type('mono-00');
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    background: d.color('neutral-soft');
+
+    &--coincide {
+      color: d.color('text-strong');
+      background: d.color('warning-soft');
+    }
+  }
+
+  // Columna a la vista (o filtro activo): el acento de lo activo.
+  &--visible {
+    color: d.color('accent');
+    border-color: d.color('accent');
+
+    .tp-atajo__letra {
+      color: d.color('accent');
+      background: d.color('primary-soft');
+    }
+  }
+
+  // Buscando y sin coincidencias en esa columna.
+  &--sin {
+    opacity: 0.5;
+  }
+}
+
+.tp-aviso {
+  min-height: 1.25rem;
+  margin: 0;
+  @include d.type('body-00');
+  color: d.color('text-muted');
+}
+
+/* ---------- Tablero ---------- */
+.tp {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) minmax(min(100%, 17.5rem), 18.75rem);
+  gap: d.space('4');
+  min-height: 0;
+}
+
+// Una fila de columnas de ancho fijo: lo que no cabe se alcanza desplazando a lo ancho.
+.tp-catalogo {
+  display: grid;
+  grid-auto-columns: 11rem;
+  grid-auto-flow: column;
+  align-content: start;
+  gap: d.space('3') d.space('2');
+  min-height: 0;
+  padding: 0 d.space('1') d.space('1') 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.tp-col {
+  display: flex;
+  flex-direction: column;
+  gap: d.space('1');
+  min-width: 0;
+  scroll-margin: d.space('1');
+
+  // Fija arriba mientras se desplaza el catálogo.
+  &__cabeza {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px d.space('2');
+    min-height: 2.125rem;
+    padding: d.space('1') d.space('2');
+    background: d.color('surface-muted');
+    border: 1px solid d.color('border');
+  }
+
+  &__letra {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    @include d.type('mono-00-caps');
+    color: d.color('text-strong');
+    background: d.color('surface');
+    border: 1px solid d.color('border-strong');
+  }
+
+  // Una sola palabra: no se recorta; si no cabe junto al contador, el contador baja de línea.
+  &__titulo {
+    flex: 1 0 auto;
+    @include d.type('mono-00-caps');
+    color: d.color('text-strong');
+  }
+
+  &__conteo {
+    flex: none;
+    @include d.type('mono-00');
+    color: d.color('text-faint');
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__fichas {
+    display: flex;
+    flex-direction: column;
+    gap: d.space('1');
+  }
+
+  &__vacia {
+    margin: 0;
+    padding: d.space('3') d.space('2');
+    @include d.type('body-00');
+    color: d.color('text-faint');
+    text-align: center;
+    border: 1px dashed d.color('border-strong');
+  }
+}
+
+/* ---------- Columna del destino (rol / usuario / concedidos / denegados) ---------- */
+.tp-rol {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: d.color('surface');
+  border: 1px solid d.color('border-strong');
+  transition: background-color d.motion('fast') d.motion('easing');
+
+  &__cabeza {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: d.space('2');
+    min-height: 2.5rem;
+    padding: d.space('2') d.space('3');
+    background: d.color('surface-muted');
+    border-bottom: 1px solid d.color('border');
+  }
+
+  &__etiqueta {
+    @include d.eyebrow;
+  }
+
+  &__nombre {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    @include d.type('body-01-semi-bold');
+    color: d.color('text-strong');
+  }
+
+  &__conteo {
+    grid-column: 3;
+    justify-self: end;
+    @include d.type('mono-00');
+    color: d.color('text-strong');
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__cuerpo {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: d.space('3');
+    min-height: 0;
+    padding: d.space('2');
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  &__vacio {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: d.space('2');
+    min-height: 8.75rem;
+    margin: 0;
+    padding: d.space('4');
+    @include d.type('body-00');
+    color: d.color('text-faint');
+    text-align: center;
+    border: 1px dashed d.color('border-strong');
+  }
+}
+
+.tp-seccion {
+  display: flex;
+  flex-direction: column;
+  gap: d.space('1');
+
+  &__titulo {
+    display: flex;
+    align-items: center;
+    gap: d.space('2');
+    margin: 0;
+    @include d.type('mono-00-caps');
+    color: d.color('text-strong');
+  }
+
+  &__conteo {
+    margin-left: auto;
+    @include d.type('mono-00');
+    color: d.color('text-faint');
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__fichas {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 7.75rem), 1fr));
+    gap: d.space('1');
+  }
+}
+
+.tp-nota {
+  display: flex;
+  align-items: flex-start;
+  gap: d.space('2');
+  margin: 0;
+  padding: d.space('2') d.space('3');
+  @include d.type('body-00');
+  color: d.color('text-muted');
+  background: d.color('surface-muted');
+  border: 1px solid d.color('border');
+
+  ui-icon {
+    flex: none;
+    margin-top: 1px;
+    color: d.color('text-faint');
+  }
+
+  &--aviso {
+    color: d.color('text');
+    background: d.color('warning-soft');
+    border-color: transparent;
+
+    ui-icon {
+      color: d.color('warning');
+    }
+  }
+}
+
+/* ---------- Arrastre: destino válido o prohibido (clases que pone la directiva) ---------- */
+.tp-zona--destino {
+  outline: 2px solid d.color('accent');
+  outline-offset: 2px;
+
+  &.tp-rol {
+    background: d.color('primary-soft');
+  }
+}
+
+.tp-zona--prohibido {
+  outline: 2px solid d.color('danger');
+  outline-offset: 2px;
+  background: d.color('danger-soft');
+}
+
+/* ======================= Ficha =======================
+ * Dos filas separadas por 1 px:
+ *   arriba (22 px): acción (C/R/U/D…) · uso (roles o usuarios que la tienen, o candado) o estado;
+ *   abajo: pestaña del módulo · lo que abre o maneja, centrado, en mono mayúscula.
+ * Estados: elegida (contorno de acento), movida sin guardar (borde de acento discontinuo),
+ * coincide con la búsqueda (borde fuerte), atenuada (no coincide) e inactiva (texto tenue).
+ */
+.tp-ficha {
+  container: ficha / inline-size;
+  position: relative;
+  display: grid;
+  grid-template-rows: 1.375rem minmax(1.75rem, auto);
+  gap: 1px;
+  min-width: 0;
+  line-height: 1;
+  background: d.color('border');
+  border: 1px solid d.color('border-strong');
+  cursor: grab;
+  user-select: none;
+  transition: opacity d.motion('fast') d.motion('easing');
+
+  &:hover {
+    border-color: d.color('text-faint');
+  }
+
+  &:focus-visible {
+    outline: 2px solid d.color('focus');
+    outline-offset: 2px;
+  }
+
+  &:active {
+    cursor: grabbing;
+  }
+
+  &__datos,
+  &__fila {
+    display: flex;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  &__accion,
+  &__uso,
+  &__estado {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  &__accion {
+    flex: none;
+    width: 1.5rem;
+    @include d.type('mono-00-caps');
+    color: d.color('text-strong');
+    background: d.color('surface-muted');
+  }
+
+  &__uso {
+    flex: 1 1 auto;
+    gap: d.space('1');
+    min-width: 0;
+    padding: 0 d.space('1');
+    @include d.type('mono-00');
+    color: d.color('text-muted');
+    font-variant-numeric: tabular-nums;
+    background: d.color('surface');
+
+    ui-icon {
+      color: d.color('text-faint');
+    }
+  }
+
+  // Estado en la fila de arriba (Inactivo, + Concedido, − Denegado, Sin rol).
+  &__estado {
+    flex: 1 1 auto;
+    gap: 3px;
+    min-width: 0;
+    padding: 0 d.space('1');
+    @include d.type('mono-00-caps');
+    color: d.color('text-muted');
+    background: d.color('neutral-soft');
+  }
+
+  // Módulo: código en mono sobre gris suave.
+  &__pestana {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 1.875rem;
+    padding: 0 d.space('1');
+    @include d.type('mono-00-caps');
+    color: d.color('text-muted');
+    background: d.color('neutral-soft');
+
+    &--vacia {
+      background: d.color('surface-muted');
+    }
+  }
+
+  &__caja {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    min-width: 0;
+    // Relleno abajo en la caja y arriba en el texto: la tilde de las mayúsculas («Í») cabe y una
+    // tercera línea recortada no asoma por debajo.
+    padding: 0 0 3px;
+    background: d.color('surface');
+  }
+
+  // Etiqueta centrada: hasta dos líneas y, si no cabe, «…» (el nombre completo va en el título).
+  &__codigo {
+    display: -webkit-box;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 3px d.space('1') 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    @include d.type('mono-00');
+    font-weight: d.font-weight('semibold');
+    line-height: 1.2;
+    color: d.color('text-strong');
+    text-align: center;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+}
+
+/* Ficha angosta (columna del destino, pantallas medianas): menos relleno para que las palabras
+   largas («ADMINISTRACIÓN», «PERMISOS») quepan sin bajar la letra de la escala (12 px). */
+@container ficha (max-width: 10.5rem) {
+  .tp-ficha__pestana {
+    min-width: 1.625rem;
+    padding: 0 3px;
+  }
+
+  .tp-ficha__codigo {
+    padding: 3px 2px 0;
+  }
+}
+
+/* ---------- Estados de la ficha ---------- */
+.tp-ficha--elegida {
+  border-color: d.color('accent');
+  outline: 1px solid d.color('accent');
+  outline-offset: 0;
+
+  .tp-ficha__caja {
+    background: d.color('primary-soft');
+  }
+}
+
+/* Movida y sin guardar: borde discontinuo en el acento. */
+.tp-ficha--movida {
+  border-style: dashed;
+  border-color: d.color('accent');
+}
+
+/* Inactiva: no concede acceso; texto tenue. */
+.tp-ficha--inactiva {
+  .tp-ficha__codigo,
+  .tp-ficha__accion,
+  .tp-ficha__pestana {
+    color: d.color('text-faint');
+  }
+}
+
+.tp-ficha--fija {
+  cursor: not-allowed;
+}
+
+.tp-ficha--coincide {
+  border-color: d.color('text-strong');
+}
+
+.tp-ficha--atenuada {
+  opacity: 0.3;
+}
+
+.tp-ficha--arrastrada {
+  opacity: 0.45;
+}
+
+/* ---------- Pantallas medianas y chicas: todo apilado, el destino primero ---------- */
+@include d.bp-down('lg') {
+  .tp {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tp-rol {
+    order: -1;
+  }
+
+  .tp-catalogo,
+  .tp-rol__cuerpo {
+    overflow: visible;
+  }
+
+  // Apilado: las columnas bajan en rejilla; un atajo deja la columna justo bajo la barra fija.
+  .tp-catalogo {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.375rem), 1fr));
+  }
+
+  .tp-col {
+    scroll-margin-top: 8.75rem;
+  }
+
+  .tp-col__cabeza {
+    position: static;
+  }
+
+  // Una sola fila que se desplaza a lo ancho: los atajos no empujan el tablero hacia abajo.
+  .tp-atajos {
+    display: flex;
+    padding-bottom: 2px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  .tp-atajo {
+    flex: none;
+    min-height: d.touch-target();
+  }
+
+  .tp-atajo__titulo {
+    overflow: visible;
+  }
+
+  /* La barra queda a la vista mientras se desplaza el cuerpo del diálogo. */
+  .tp-barra {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+    padding: d.space('2') 0;
+    background: d.color('surface');
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tp-rol,
+  .tp-atajo,
+  .tp-ficha {
+    transition: none;
+  }
+}
+
+/* Alto contraste: el estado no depende solo del color. */
+@media (forced-colors: active) {
+  .tp-ficha--elegida {
+    outline: 3px solid Highlight;
+  }
+
+  .tp-ficha--coincide {
+    border-style: double;
+  }
+}

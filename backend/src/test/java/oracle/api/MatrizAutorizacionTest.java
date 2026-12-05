@@ -134,6 +134,9 @@ class MatrizAutorizacionTest extends ApiPrueba {
             case "RolPermisoAsignarRequest" -> m("permisoId", Long.valueOf(ID_INEXISTENTE));
             case "UsuarioRolAsignarRequest" -> m("rolId", Long.valueOf(ID_INEXISTENTE));
             case "UsuarioPermisoOverrideRequest" -> m("permisoId", Long.valueOf(ID_INEXISTENTE), "otorgado", true);
+            case "UsuarioRolesLoteRequest", "RolPermisosLoteRequest" ->
+                    m("agregar", List.of(Long.valueOf(ID_INEXISTENTE)));
+            case "UsuarioPermisosLoteRequest" -> m("conceder", List.of(Long.valueOf(ID_INEXISTENTE)));
             case "CambiarContrasenaRequest" -> m("contrasenaActual", "NoEsLaActual2026", "contrasenaNueva",
                     "OtraClave2026xy");
             case "LoginRequest" -> m("usuario", "x", "contrasena", "y");

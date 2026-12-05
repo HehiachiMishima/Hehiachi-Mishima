@@ -306,12 +306,6 @@ export class Usuarios {
     return this.proteccion(usuario) === 'sistema' ? MOTIVO_PROTECCION.usuario : null;
   }
 
-  bloqueoOverrides(usuario: Usuario): string | null {
-    return this.sesion.tienePermiso(PERMISOS.ASIGNAR_PERMISOS)
-      ? this.bloqueoAccesos(usuario)
-      : 'No tienes permiso para modificar ajustes individuales.';
-  }
-
   // --- Alta / edición ---
   campoInvalido(campo: Campo): boolean {
     const control = this.formulario.controls[campo];

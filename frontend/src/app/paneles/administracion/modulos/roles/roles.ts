@@ -1,16 +1,14 @@
 import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { catchError, finalize, forkJoin, of } from 'rxjs';
-import { CONFIG } from '../../../../core/config/configuracion';
 import { PERMISOS } from '../../../../core/config/permisos';
 import { MOTIVO_PROTECCION, rolProtegido } from '../../../../core/config/protecciones';
 import { mensajeDeError } from '../../../../core/errors/error.util';
-import { Permiso, Rol } from '../../../../core/models';
+import { Rol } from '../../../../core/models';
 import { AnaliticaApi } from '../../../../core/services/analitica.api';
 import { Anunciador } from '../../../../core/services/anunciador';
 import { DirectorioUsuarios } from '../../../../core/services/directorio-usuarios';
 import { Notificaciones } from '../../../../core/services/notificaciones';
-import { PermisosApi } from '../../../../core/services/permisos.api';
 import { RolesApi } from '../../../../core/services/roles.api';
 import { SesionStore } from '../../../../core/services/sesion';
 import { HasPermiso } from '../../../../shared/directives/has-permiso.directive';
@@ -29,10 +27,10 @@ import { crearEstadoUrl, numeroUrl, opcionUrl, paginar, textoUrl } from '../../.
 import { Button } from '../../../../shared/ui/button/button';
 import { Badge } from '../../../../shared/ui/badge/badge';
 import { PageHeader } from '../../../../shared/ui/page-header/page-header';
-import { Notice } from '../../../../shared/ui/notice/notice';
 import { SearchField } from '../../../../shared/ui/search-field/search-field';
 import { Menu, MenuItem, MenuSeparator } from '../../../../shared/ui/menu/menu';
 import { CdkMenuTrigger } from '@angular/cdk/menu';
+import { PermisosRol } from './permisos-rol';
 
 type Estado = '' | 'activos' | 'inactivos';
 
@@ -55,7 +53,7 @@ interface ImpactoRol {
     HasPermiso,
     ColumnasRedimensionables,
     Paginador,
-    Button, Badge, PageHeader, Notice, SearchField, Menu, MenuItem, MenuSeparator, CdkMenuTrigger],
+    Button, Badge, PageHeader, SearchField, Menu, MenuItem, MenuSeparator, CdkMenuTrigger, PermisosRol],
   templateUrl: './roles.html',
   styleUrl: './roles.scss',
 })
@@ -64,7 +62,6 @@ export class Roles {
   readonly panel = inject(PANEL_ACTUAL);
   private readonly fb = inject(FormBuilder);
   private readonly rolesApi = inject(RolesApi);
-  private readonly permisosApi = inject(PermisosApi);
   private readonly analiticaApi = inject(AnaliticaApi);
   private readonly notificaciones = inject(Notificaciones);
   private readonly anunciador = inject(Anunciador);
@@ -122,13 +119,8 @@ export class Roles {
   readonly impacto = signal<ImpactoRol | null>(null);
   readonly cambiandoEstado = signal(false);
 
-  readonly permisosAbierto = signal(false);
+  /** Rol cuyo tablero de permisos está abierto. */
   readonly rolPermisos = signal<Rol | null>(null);
-  readonly cargandoPermisos = signal(false);
-  readonly catalogoPermisos = signal<Permiso[]>([]);
-  readonly permisosAsignados = signal<Set<number>>(new Set());
-  readonly cambiandoPermiso = signal<number | null>(null);
-  readonly usuariosDelRol = signal<number | null>(null);
 
   readonly historialDe = signal<Rol | null>(null);
 
@@ -346,85 +338,12 @@ export class Roles {
       });
   }
 
+  /** Abre el tablero de permisos del rol (arrastrar y guardar en lote). */
   abrirPermisos(rol: Rol): void {
     this.rolPermisos.set(rol);
-    this.usuariosDelRol.set(null);
-    this.permisosAbierto.set(true);
-    this.cargandoPermisos.set(true);
-    forkJoin({
-      catalogo: this.permisosApi.listar(),
-      asignados: this.rolesApi.permisos(rol.id),
-    })
-      .pipe(finalize(() => this.cargandoPermisos.set(false)))
-      .subscribe({
-        next: ({ catalogo, asignados }) => {
-          this.catalogoPermisos.set(catalogo);
-          this.permisosAsignados.set(new Set(asignados.map((permiso) => permiso.id)));
-        },
-        error: (err: unknown) => this.notificaciones.errorHttp('No se pudieron cargar los permisos', err),
-      });
-    if (this.sesion.tienePermiso(PERMISOS.VER_USUARIOS)) {
-      this.rolesApi
-        .usuarios(rol.id)
-        .pipe(catchError(() => of(null)))
-        .subscribe((usuarios) => this.usuariosDelRol.set(usuarios?.length ?? null));
-    }
   }
 
-  estaAsignado(permisoId: number): boolean {
-    return this.permisosAsignados().has(permisoId);
-  }
-
-  /** En el rol protegido los permisos solo se pueden agregar, no quitar. */
-  bloqueadoQuitar(permisoId: number): boolean {
-    const rol = this.rolPermisos();
-    return !!rol && this.protegido(rol) && this.estaAsignado(permisoId);
-  }
-
-  alternarPermiso(permiso: Permiso, deshaciendo = false): void {
-    const rol = this.rolPermisos();
-    if (!rol || this.cambiandoPermiso() !== null || this.bloqueadoQuitar(permiso.id)) {
-      return;
-    }
-    this.cambiandoPermiso.set(permiso.id);
-    const asignado = this.estaAsignado(permiso.id);
-    const peticion$ = asignado
-      ? this.rolesApi.quitarPermiso(rol.id, permiso.id)
-      : this.rolesApi.asignarPermiso(rol.id, permiso.id);
-
-    peticion$.pipe(finalize(() => this.cambiandoPermiso.set(null))).subscribe({
-      next: () => {
-        this.permisosAsignados.update((actuales) => {
-          const copia = new Set(actuales);
-          if (asignado) {
-            copia.delete(permiso.id);
-          } else {
-            copia.add(permiso.id);
-          }
-          return copia;
-        });
-        if (asignado && !deshaciendo) {
-          // Quitar afecta a todos los usuarios del rol: se ofrece deshacer durante unos segundos.
-          this.notificaciones.info('Permiso quitado del rol', `${permiso.nombre} · ${rol.nombre}`, {
-            duracion: CONFIG.notificaciones.duracionDeshacer,
-            accion: { etiqueta: 'Deshacer', ejecutar: () => this.deshacerQuitar(rol, permiso) },
-          });
-        } else {
-          this.notificaciones.info(asignado ? 'Permiso quitado del rol' : 'Permiso agregado al rol', `${permiso.nombre} · ${rol.nombre}`);
-        }
-      },
-      error: (err: unknown) => this.notificaciones.errorHttp('No se pudo actualizar el rol', err),
-    });
-  }
-
-  private deshacerQuitar(rol: Rol, permiso: Permiso): void {
-    if (this.rolPermisos()?.id === rol.id && this.permisosAbierto()) {
-      this.alternarPermiso(permiso, true);
-      return;
-    }
-    this.rolesApi.asignarPermiso(rol.id, permiso.id).subscribe({
-      next: () => this.notificaciones.info('Permiso restaurado', `${permiso.nombre} · ${rol.nombre}`),
-      error: (err: unknown) => this.notificaciones.errorHttp('No se pudo restaurar el permiso', err),
-    });
+  alCerrarPermisos(): void {
+    this.rolPermisos.set(null);
   }
 }

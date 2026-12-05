@@ -200,60 +200,7 @@
   (cancelar)="aDesactivar.set(null)"
 />
 
-<ui-modal [abierto]="permisosAbierto()" ancho="lg" titulo="Permisos del rol" [subtitulo]="rolPermisos()?.nombre ?? ''"
-  (cerrar)="permisosAbierto.set(false)">
-  <app-notice class="aviso-modal" silent>
-    Los cambios se aplican al instante
-    @if (usuariosDelRol() !== null) {
-      a <strong>{{ usuariosDelRol() }} {{ usuariosDelRol() === 1 ? 'usuario' : 'usuarios' }}</strong> con este rol.
-    } @else {
-      a todos los usuarios con este rol.
-    }
-    @if (rolPermisos() && protegido(rolPermisos()!)) {
-      Este rol está protegido: solo se le pueden agregar permisos.
-    }
-  </app-notice>
-  @if (cargandoPermisos()) {
-    <div class="loading" role="status"><span class="ui-spinner" aria-hidden="true"></span> Cargando permisos…</div>
-  } @else if (catalogoPermisos().length === 0) {
-    <ui-empty icono="permisos" titulo="Sin permisos" mensaje="No hay permisos en el catálogo." />
-  } @else {
-    <ul class="role-list">
-      @for (permiso of catalogoPermisos(); track permiso.id) {
-        <li class="role-item">
-          <span class="role-item__icon" aria-hidden="true"><ui-icon name="key" [size]="16" /></span>
-          <span class="role-item__text">
-            <span class="role-item__name">
-              {{ permiso.descripcion || permiso.nombre }}
-              @if (!permiso.activo) {
-                <app-badge tone="neutral">Inactivo</app-badge>
-              }
-            </span>
-            <code class="role-item__desc" [id]="'rp-desc-' + permiso.id">{{ permiso.nombre }}</code>
-          </span>
-          <button
-            type="button"
-            role="switch"
-            class="switch"
-            [class.switch--on]="estaAsignado(permiso.id)"
-            [attr.aria-checked]="estaAsignado(permiso.id)"
-            [attr.aria-label]="'Conceder ' + (permiso.descripcion || permiso.nombre)"
-            [attr.aria-describedby]="'rp-desc-' + permiso.id"
-            [attr.aria-busy]="cambiandoPermiso() === permiso.id || null"
-            [attr.aria-disabled]="cambiandoPermiso() === permiso.id || bloqueadoQuitar(permiso.id) || null"
-            [title]="bloqueadoQuitar(permiso.id) ? 'No se pueden quitar permisos a este rol protegido.' : ''"
-            (click)="alternarPermiso(permiso)"
-          >
-            <span class="switch__thumb" aria-hidden="true"></span>
-          </button>
-        </li>
-      }
-    </ul>
-  }
-  <div modal-footer class="modal-foot">
-    <button type="button" appButton (click)="permisosAbierto.set(false)">Cerrar</button>
-  </div>
-</ui-modal>
+<app-permisos-rol [rol]="rolPermisos()" (cerrar)="alCerrarPermisos()" />
 
 <ui-modal [abierto]="!!historialDe()" [lateral]="true" titulo="Historial del rol" [subtitulo]="historialDe()?.nombre ?? ''"
   (cerrar)="historialDe.set(null)">

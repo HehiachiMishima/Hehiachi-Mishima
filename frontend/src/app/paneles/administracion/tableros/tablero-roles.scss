@@ -1,0 +1,72 @@
+@use 'design' as d;
+
+/*
+ * Tablero de roles del usuario. Usa la barra, los avisos, los filtros (atajos), la columna del
+ * destino y las fichas de tablero.scss; aquí solo lo propio: el catálogo es una rejilla de fichas,
+ * la columna del usuario es más angosta (diálogo «lg») y la ficha de rol lleva arriba sus módulos
+ * y abajo cuántos permisos trae y su nombre.
+ */
+.tr {
+  grid-template-columns: minmax(0, 1fr) minmax(min(100%, 13.75rem), 15rem);
+}
+
+.tr-catalogo {
+  min-height: 0;
+  padding: 0 d.space('1') d.space('1') 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.tr-rejilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.375rem), 1fr));
+  align-content: start;
+  gap: d.space('1');
+}
+
+.tr-vacio {
+  grid-column: 1 / -1;
+}
+
+// Filtros por módulo: código y cantidad, del ancho de su contenido (el nombre va en el título y
+// en el aria-label); los mismos códigos que las pestañas de las fichas.
+.tr-filtros {
+  display: flex;
+  flex-wrap: wrap;
+
+  .tp-atajo {
+    flex: none;
+    gap: d.space('2');
+  }
+}
+
+/* ---------- Ficha de rol ---------- */
+.tr-ficha {
+  // El nombre del rol puede ocupar dos líneas.
+  grid-template-rows: 1.375rem minmax(2.25rem, auto);
+}
+
+// Pestaña con cuántos permisos trae el rol.
+.tr-ficha__permisos {
+  min-width: 2.25rem;
+
+  ui-icon {
+    color: d.color('text-faint');
+  }
+}
+
+/* ---------- Apilado (debajo de lg): catálogo y usuario uno bajo otro, el usuario primero ---------- */
+@include d.bp-down('lg') {
+  .tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tr-catalogo {
+    overflow: visible;
+  }
+
+  // Una sola fila de filtros que se desplaza a lo ancho, como los atajos de permisos.
+  .tr-filtros {
+    flex-wrap: nowrap;
+  }
+}

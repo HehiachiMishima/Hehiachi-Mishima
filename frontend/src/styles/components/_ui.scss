@@ -1403,6 +1403,11 @@ body.col-resize--activo {
   max-width: 48rem;
 }
 
+// Tableros de arrastre (permisos del rol, ajustes individuales): catálogo + destino lado a lado.
+.ui-modal--xl {
+  max-width: 61.25rem;
+}
+
 .ui-modal--compacto {
   .ui-modal__header {
     padding-bottom: d.space('2');

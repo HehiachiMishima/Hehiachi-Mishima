@@ -1,9 +1,13 @@
 import { Service, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
+  CambiosAjustes,
+  CambiosLote,
   PermisoEfectivo,
+  PermisosUsuarioTablero,
   PermisoFinal,
   Rol,
+  RolesUsuarioTablero,
   Usuario,
   UsuarioActualizarRequest,
   UsuarioCrearRequest,
@@ -70,6 +74,26 @@ export class UsuariosApi {
 
   quitarRol(id: number, rolId: number): Observable<void> {
     return this.api.delete<void>(`/usuarios/${id}/roles/${rolId}`);
+  }
+
+  /** Tablero de roles: catálogo, los del usuario y qué puede mover quien mira. */
+  tableroRoles(id: number): Observable<RolesUsuarioTablero> {
+    return this.api.get<RolesUsuarioTablero>(`/usuarios/${id}/roles/tablero`);
+  }
+
+  /** Guarda en una sola petición los roles movidos en el tablero (todo o nada). */
+  actualizarRoles(id: number, cambios: CambiosLote): Observable<RolesUsuarioTablero> {
+    return this.api.patch<RolesUsuarioTablero>(`/usuarios/${id}/roles`, cambios);
+  }
+
+  /** Tablero de ajustes individuales: cada permiso con lo que le dan sus roles y su ajuste. */
+  tableroPermisos(id: number): Observable<PermisosUsuarioTablero> {
+    return this.api.get<PermisosUsuarioTablero>(`/usuarios/${id}/permisos/tablero`);
+  }
+
+  /** Guarda en una sola petición los ajustes movidos en el tablero (todo o nada). */
+  actualizarPermisos(id: number, cambios: CambiosAjustes): Observable<PermisosUsuarioTablero> {
+    return this.api.patch<PermisosUsuarioTablero>(`/usuarios/${id}/permisos`, cambios);
   }
 
   /** Overrides individuales (grant/deny) del usuario. */

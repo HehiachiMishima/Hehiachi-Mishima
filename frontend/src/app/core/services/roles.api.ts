@@ -1,7 +1,9 @@
 import { Service, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
+  CambiosLote,
   Permiso,
+  PermisosRolTablero,
   Rol,
   RolActualizarRequest,
   RolCrearRequest,
@@ -41,6 +43,16 @@ export class RolesApi {
   /** `motivo` (opcional, máx. 200) queda en el detalle de la auditoría. */
   cambiarActivo(id: number, activo: boolean, motivo?: string): Observable<Rol> {
     return this.api.patch<Rol>(`/roles/${id}/activo`, motivo ? { activo, motivo } : { activo });
+  }
+
+  /** Tablero de permisos del rol: catálogo, los del rol y qué puede mover quien mira. */
+  tableroPermisos(id: number): Observable<PermisosRolTablero> {
+    return this.api.get<PermisosRolTablero>(`/roles/${id}/permisos/tablero`);
+  }
+
+  /** Guarda en una sola petición los permisos movidos en el tablero (todo o nada). */
+  actualizarPermisos(id: number, cambios: CambiosLote): Observable<PermisosRolTablero> {
+    return this.api.patch<PermisosRolTablero>(`/roles/${id}/permisos`, cambios);
   }
 
   permisos(id: number): Observable<Permiso[]> {

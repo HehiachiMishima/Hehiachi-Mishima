@@ -2,15 +2,22 @@ package oracle.admin.service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import oracle.admin.model.Rol;
 import oracle.admin.model.Usuario;
 import oracle.admin.model.UsuarioRol;
 import oracle.admin.repository.RolRepository;
+import oracle.admin.repository.TableroAccesosRepository;
+import oracle.admin.repository.TableroAccesosRepository.FilaRol;
 import oracle.admin.repository.UsuarioRepository;
 import oracle.admin.repository.UsuarioRolRepository;
 import oracle.admin.request.UsuarioRolAsignarRequest;
+import oracle.admin.request.UsuarioRolesLoteRequest;
 import oracle.admin.response.RolResponse;
+import oracle.admin.response.RolTableroResponse;
+import oracle.admin.response.RolesUsuarioTableroResponse;
 import oracle.admin.response.UsuarioResponse;
 import oracle.admin.response.UsuarioRolResponse;
 import oracle.auditoria.AccionAuditoria;
@@ -46,6 +53,7 @@ public class UsuarioRolService {
     private final Protecciones protecciones;
     private final GuardiaPrivilegios guardia;
     private final RegistroAuditoria auditoria;
+    private final TableroAccesosRepository tableros;
 
     public UsuarioRolService(
             UsuarioRepository usuarioRepository,
@@ -55,7 +63,8 @@ public class UsuarioRolService {
             Transacciones transacciones,
             Protecciones protecciones,
             GuardiaPrivilegios guardia,
-            RegistroAuditoria auditoria) {
+            RegistroAuditoria auditoria,
+            TableroAccesosRepository tableros) {
         this.usuarioRepository = usuarioRepository;
         this.rolRepository = rolRepository;
         this.usuarioRolRepository = usuarioRolRepository;
@@ -64,6 +73,79 @@ public class UsuarioRolService {
         this.protecciones = protecciones;
         this.guardia = guardia;
         this.auditoria = auditoria;
+        this.tableros = tableros;
+    }
+
+    /**
+     * Tablero de roles del usuario: el catalogo marcando los suyos y, para quien
+     * mira, por que no puede editar (bloqueo) o pasar cada rol de lado.
+     */
+    public ApiResponse<RolesUsuarioTableroResponse> tablero(Long usuarioId) {
+        Long actor = ActorActual.id();
+        var tablero = Trazas.medir(log, "UsuarioRolService.tablero", () -> transacciones.consultar(() ->
+                armarTablero(obtenerUsuario(usuarioId), guardia.actor(actor))));
+        return ApiResponse.ok("Tablero de roles del usuario.", tablero);
+    }
+
+    /**
+     * Guarda de una vez los cambios del tablero: agrega y quita roles con las
+     * mismas reglas que asignar/quitar, todo o nada. Lo que ya estaba asi no
+     * cuenta como cambio. Devuelve el tablero actualizado.
+     */
+    public ApiResponse<RolesUsuarioTableroResponse> actualizarLote(Long usuarioId, UsuarioRolesLoteRequest peticion) {
+        Long actor = ActorActual.id();
+        ContextoAuditoria ctx = ContextoAuditoria.actual();
+        Set<Long> agregar = Lotes.unicos(peticion.agregar());
+        Set<Long> quitar = Lotes.unicos(peticion.quitar());
+        Lotes.exigirCambios(agregar.size() + quitar.size());
+        Lotes.exigirDisjuntos(agregar, "agregar", quitar, "quitar");
+        return Trazas.medir(log, "UsuarioRolService.actualizarLote", () -> transacciones.ejecutar(() -> {
+            Usuario usuario = obtenerUsuario(usuarioId);
+            tableros.bloquearUsuario(usuarioId);
+            verificarNoProtegido(usuario);
+            Protecciones.verificarNoAutoGestion(usuarioId, actor);
+            GuardiaPrivilegios.Actor quien = guardia.actor(actor);
+            GuardiaPrivilegios.lanzarSi(guardia.motivoAutoridadSobre(quien, usuarioId));
+
+            Set<Long> pedidos = Lotes.union(agregar, quitar);
+            Map<Long, FilaRol> roles = Lotes.exigirExistentes(pedidos,
+                    tableros.rolesPorId(usuarioId, pedidos), FilaRol::id, "rol");
+            Set<Long> actuales = tableros.rolesAsignados(usuarioId);
+            List<FilaRol> altas = agregar.stream().filter(id -> !actuales.contains(id)).map(roles::get).toList();
+            List<FilaRol> bajas = quitar.stream().filter(actuales::contains).map(roles::get).toList();
+            for (FilaRol rol : altas) {
+                GuardiaPrivilegios.lanzarSi(GuardiaPrivilegios.motivoRolAdmin(quien, rol.nombre()));
+                GuardiaPrivilegios.lanzarSi(GuardiaPrivilegios.motivoPoseerRol(
+                        quien, rol.permisosActivos(), rol.permisosInactivos()));
+            }
+            for (FilaRol rol : bajas) {
+                GuardiaPrivilegios.lanzarSi(GuardiaPrivilegios.motivoRolAdmin(quien, rol.nombre()));
+            }
+            if (altas.isEmpty() && bajas.isEmpty()) {
+                return ApiResponse.ok("Sin cambios: el usuario ya estaba así.", armarTablero(usuario, quien));
+            }
+
+            if (!altas.isEmpty()) {
+                tableros.agregarRoles(usuarioId, altas.stream().map(FilaRol::id).toList(), actor);
+            }
+            if (!bajas.isEmpty()) {
+                tableros.quitarRoles(usuarioId, bajas.stream().map(FilaRol::id).toList());
+            }
+            autorizacionCache.invalidar(usuarioId);
+
+            for (FilaRol rol : altas) {
+                auditoria.exito(ctx, AccionAuditoria.ROL_ASIGNADO, EntidadAuditoria.USUARIO_ROL,
+                        usuarioId + ":" + rol.id(), Detalle.de("usuario", usuario.getUsuario(), "rol", rol.nombre()));
+            }
+            for (FilaRol rol : bajas) {
+                auditoria.exito(ctx, AccionAuditoria.ROL_REVOCADO, EntidadAuditoria.USUARIO_ROL,
+                        usuarioId + ":" + rol.id(), Detalle.de("usuario", usuario.getUsuario(), "rol", rol.nombre()));
+            }
+            String mensaje = "Roles guardados: " + Lotes.resumen(
+                    Lotes.cuenta(altas.size(), "agregado", "agregados"),
+                    Lotes.cuenta(bajas.size(), "quitado", "quitados")) + ".";
+            return ApiResponse.ok(mensaje, armarTablero(usuario, quien));
+        }));
     }
 
     /** Asignar un rol al usuario (unico por par). */
@@ -152,6 +234,37 @@ public class UsuarioRolService {
         return ApiResponse.ok("Usuarios con el rol.", resultado);
     }
 
+    private RolesUsuarioTableroResponse armarTablero(Usuario usuario, GuardiaPrivilegios.Actor quien) {
+        List<RolTableroResponse> roles = tableros.rolesParaUsuario(usuario.getId()).stream()
+                .map(f -> {
+                    String rolAdmin = GuardiaPrivilegios.motivoRolAdmin(quien, f.nombre());
+                    String dar = rolAdmin != null ? rolAdmin
+                            : GuardiaPrivilegios.motivoPoseerRol(quien, f.permisosActivos(), f.permisosInactivos());
+                    return new RolTableroResponse(f.id(), f.nombre(), f.descripcion(), f.activo(),
+                            Protecciones.esRolAdministrador(f.nombre()), f.asignado(),
+                            f.permisosActivos().size() + f.permisosInactivos().size(), f.usuarios(),
+                            f.permisosActivos(), dar, rolAdmin);
+                })
+                .toList();
+        Listas.avisarSiCorto(log, roles.size(), "UsuarioRolService.tablero");
+        return new RolesUsuarioTableroResponse(usuario.getId(), usuario.getUsuario(),
+                bloqueo(usuario, quien), roles);
+    }
+
+    /** Por que quien mira no puede cambiar ningun rol de este usuario (null = puede). */
+    private String bloqueo(Usuario usuario, GuardiaPrivilegios.Actor quien) {
+        if (!quien.tiene("ASIGNAR_ROLES")) {
+            return "No tienes permiso para asignar roles.";
+        }
+        if (protecciones.esUsuarioProtegido(usuario.getUsuario())) {
+            return motivoProtegido(usuario);
+        }
+        if (Protecciones.esAutoGestion(usuario.getId(), quien.id())) {
+            return Protecciones.AUTO_GESTION;
+        }
+        return guardia.motivoAutoridadSobre(quien, usuario.getId());
+    }
+
     private Usuario obtenerUsuario(Long id) {
         return usuarioRepository.findById(id)
                 .orElseThrow(() -> new RecursoNoEncontradoException("No existe el usuario con id " + id + "."));
@@ -164,8 +277,11 @@ public class UsuarioRolService {
 
     private void verificarNoProtegido(Usuario usuario) {
         if (protecciones.esUsuarioProtegido(usuario.getUsuario())) {
-            throw new OperacionNoPermitidaException(
-                    "El usuario '" + usuario.getUsuario() + "' está protegido: no se pueden cambiar sus roles.");
+            throw new OperacionNoPermitidaException(motivoProtegido(usuario));
         }
+    }
+
+    private static String motivoProtegido(Usuario usuario) {
+        return "El usuario '" + usuario.getUsuario() + "' está protegido: no se pueden cambiar sus roles.";
     }
 }

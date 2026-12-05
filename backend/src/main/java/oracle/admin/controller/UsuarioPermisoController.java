@@ -2,13 +2,16 @@ package oracle.admin.controller;
 
 import jakarta.validation.Valid;
 import oracle.admin.request.UsuarioPermisoOverrideRequest;
+import oracle.admin.request.UsuarioPermisosLoteRequest;
 import oracle.common.response.ApiResponse;
 import oracle.admin.response.PermisoResponse;
+import oracle.admin.response.PermisosUsuarioTableroResponse;
 import oracle.admin.response.UsuarioPermisoResponse;
 import oracle.admin.service.UsuarioPermisoService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -44,6 +47,21 @@ public class UsuarioPermisoController {
     @PreAuthorize("hasAuthority('VER_USUARIOS') and hasAuthority('VER_PERMISOS')")
     public ApiResponse<List<PermisoResponse>> conOverride(@PathVariable Long usuarioId) {
         return usuarioPermisoService.permisosConOverride(usuarioId);
+    }
+
+    /** Tablero de ajustes individuales (catalogo + roles + ajuste + que puede mover quien mira). */
+    @GetMapping("/tablero")
+    @PreAuthorize("hasAuthority('VER_USUARIOS') and hasAuthority('VER_PERMISOS')")
+    public ApiResponse<PermisosUsuarioTableroResponse> tablero(@PathVariable Long usuarioId) {
+        return usuarioPermisoService.tablero(usuarioId);
+    }
+
+    /** Guarda los cambios del tablero en lote (conceder / denegar / heredar), todo o nada. */
+    @PatchMapping
+    @PreAuthorize("hasAuthority('ASIGNAR_PERMISOS') and hasAuthority('VER_USUARIOS') and hasAuthority('VER_PERMISOS')")
+    public ApiResponse<PermisosUsuarioTableroResponse> actualizarLote(@PathVariable Long usuarioId,
+            @Valid @RequestBody UsuarioPermisosLoteRequest peticion) {
+        return usuarioPermisoService.actualizarLote(usuarioId, peticion);
     }
 
     @PutMapping

@@ -87,8 +87,14 @@ public class Protecciones {
      * ni concederse/quitarse permisos individuales. El actor 0 (sistema) queda exento.
      */
     static void verificarNoAutoGestion(Long usuarioAfectado, Long actor) {
-        if (usuarioAfectado != null && actor != null && actor != 0L && usuarioAfectado.equals(actor)) {
-            throw new OperacionNoPermitidaException("No puedes modificar tus propios roles o permisos.");
+        if (esAutoGestion(usuarioAfectado, actor)) {
+            throw new OperacionNoPermitidaException(AUTO_GESTION);
         }
+    }
+
+    static final String AUTO_GESTION = "No puedes modificar tus propios roles o permisos.";
+
+    static boolean esAutoGestion(Long usuarioAfectado, Long actor) {
+        return usuarioAfectado != null && actor != null && actor != 0L && usuarioAfectado.equals(actor);
     }
 }

@@ -1,253 +1,131 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { Observable, finalize, forkJoin, map, of, switchMap } from 'rxjs';
-import { Permiso, PermisoEfectivo, PermisoFinal, Usuario } from '../../../../core/models';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { EMPTY, catchError, finalize, of, switchMap } from 'rxjs';
+import { mensajeDeError } from '../../../../core/errors/error.util';
+import { CambiosAjustes, PermisosUsuarioTablero, Usuario } from '../../../../core/models';
 import { Notificaciones } from '../../../../core/services/notificaciones';
-import { PermisosApi } from '../../../../core/services/permisos.api';
-import { RolesApi } from '../../../../core/services/roles.api';
 import { UsuariosApi } from '../../../../core/services/usuarios.api';
 import { EmptyState } from '../../../../shared/ui/empty-state/empty-state';
-import { Icon } from '../../../../shared/ui/icon/icon';
 import { Modal } from '../../../../shared/ui/modal/modal';
 import { formatearLogin } from '../../../../shared/util/formato';
-import { Button } from '../../../../shared/ui/button/button';
-import { Badge } from '../../../../shared/ui/badge/badge';
-import { Notice } from '../../../../shared/ui/notice/notice';
-import { SearchField } from '../../../../shared/ui/search-field/search-field';
-import { Segmented } from '../../../../shared/ui/segmented/segmented';
-
-type Ajuste = 'heredar' | 'conceder' | 'denegar';
-type Filtro = 'todos' | 'permitidos' | 'bloqueados' | 'ajustes';
-
-interface FilaPermiso {
-  permiso: Permiso;
-  permitido: boolean;
-  ajuste: Ajuste;
-  porque: string;
-}
-
-interface Resolucion {
-  finales: PermisoFinal[];
-  /** permisoId → roles que lo conceden. */
-  rolesPorPermiso: Map<number, string[]>;
-}
+import { PieCambios } from '../../tableros/pie-cambios';
+import { TableroExcepciones } from '../../tableros/tablero-excepciones';
 
 /**
- * Permisos individuales (overrides) de un usuario. El resultado de cada fila
- * sale de /finales (fuente de verdad, deny-wins); /efectivos solo explica el
- * porqué (rol de origen). Emite `cerrar(true)` si hubo cambios.
+ * Permisos individuales del usuario: tablero de arrastre (lo que hereda de sus roles ↔
+ * concedidos / denegados). El servidor dice qué puede tocar quien mira; los cambios se guardan
+ * en una sola petición (todo o nada). Emite `cerrar(true)` si se guardó algo.
  */
 @Component({
   selector: 'app-permisos-usuario',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Modal, Icon, EmptyState, Button, Badge, Notice, SearchField, Segmented],
+  imports: [Modal, EmptyState, TableroExcepciones, PieCambios],
+  styleUrl: '../../tableros/modal-tablero.scss',
   templateUrl: './permisos-usuario.html',
 })
 export class PermisosUsuario {
   private readonly usuariosApi = inject(UsuariosApi);
-  private readonly permisosApi = inject(PermisosApi);
-  private readonly rolesApi = inject(RolesApi);
   private readonly notificaciones = inject(Notificaciones);
 
   readonly usuario = input<Usuario | null>(null);
-  /** Motivo por el que no se pueden editar los ajustes (sin permiso, cuenta protegida…); null = editable. */
-  readonly bloqueo = input<string | null>(null);
   readonly cerrar = output<boolean>();
 
   readonly cargando = signal(false);
-  readonly error = signal(false);
-  readonly catalogo = signal<Permiso[]>([]);
-  readonly overrides = signal<Map<number, boolean>>(new Map());
-  readonly resolucion = signal<Resolucion>({ finales: [], rolesPorPermiso: new Map() });
-  readonly cambiando = signal<number | null>(null);
-  readonly busqueda = signal('');
-  readonly filtro = signal<Filtro>('todos');
+  readonly error = signal<string | null>(null);
+  readonly datos = signal<PermisosUsuarioTablero | null>(null);
+  readonly guardando = signal(false);
+  readonly confirmarDescarte = signal(false);
+
+  private readonly tablero = viewChild(TableroExcepciones);
+  readonly cambios = computed(() => this.tablero()?.totalCambios() ?? 0);
+  readonly nombreUsuario = computed(() => {
+    const usuario = this.usuario();
+    return usuario ? formatearLogin(usuario.usuario) : '';
+  });
   private huboCambios = false;
 
-  readonly filas = computed<FilaPermiso[]>(() => {
-    const permitidos = new Set(
-      this.resolucion().finales.filter((fila) => fila.permitido).map((fila) => fila.permisoId),
-    );
-    const roles = this.resolucion().rolesPorPermiso;
-    const overrides = this.overrides();
-    return this.catalogo().map((permiso) => {
-      const override = overrides.get(permiso.id);
-      const ajuste: Ajuste = override === true ? 'conceder' : override === false ? 'denegar' : 'heredar';
-      const permitido = permitidos.has(permiso.id);
-      return { permiso, permitido, ajuste, porque: this.explicar(permiso, permitido, ajuste, roles.get(permiso.id) ?? []) };
-    });
-  });
-
-  readonly visibles = computed(() => {
-    const termino = this.busqueda().trim().toLowerCase();
-    const filtro = this.filtro();
-    return this.filas().filter(
-      (fila) =>
-        (!termino ||
-          [fila.permiso.nombre, fila.permiso.descripcion ?? ''].some((campo) => campo.toLowerCase().includes(termino))) &&
-        (filtro === 'todos' ||
-          (filtro === 'permitidos' && fila.permitido) ||
-          (filtro === 'bloqueados' && !fila.permitido) ||
-          (filtro === 'ajustes' && fila.ajuste !== 'heredar')),
-    );
-  });
-
-  readonly totalPermitidos = computed(() => this.filas().filter((fila) => fila.permitido).length);
-  readonly totalConcedidos = computed(() => [...this.overrides().values()].filter(Boolean).length);
-  readonly totalDenegados = computed(() => [...this.overrides().values()].filter((valor) => !valor).length);
-
-  readonly ajustes: { id: Ajuste; etiqueta: string; clase: string }[] = [
-    { id: 'heredar', etiqueta: 'Heredar', clase: 'inherit' },
-    { id: 'conceder', etiqueta: 'Conceder', clase: 'grant' },
-    { id: 'denegar', etiqueta: 'Denegar', clase: 'deny' },
-  ];
-
-  readonly opcionesFiltro = computed(() => this.filtros.map((f) => ({ value: f.id, label: f.etiqueta })));
-
-  readonly filtros: { id: Filtro; etiqueta: string }[] = [
-    { id: 'todos', etiqueta: 'Todos' },
-    { id: 'permitidos', etiqueta: 'Permitidos' },
-    { id: 'bloqueados', etiqueta: 'Bloqueados' },
-    { id: 'ajustes', etiqueta: 'Con ajuste individual' },
-  ];
-
   constructor() {
-    effect(() => {
-      const usuario = this.usuario();
-      if (usuario) {
-        untracked(() => this.cargar(usuario));
-      }
-    });
+    // Cada usuario abierto pide su tablero; abrir otro cancela la carga anterior.
+    toObservable(this.usuario)
+      .pipe(
+        switchMap((usuario) => {
+          this.huboCambios = false;
+          this.confirmarDescarte.set(false);
+          this.datos.set(null);
+          this.error.set(null);
+          if (!usuario) {
+            return EMPTY;
+          }
+          this.cargando.set(true);
+          return this.usuariosApi.tableroPermisos(usuario.id).pipe(
+            catchError((err: unknown) => {
+              this.error.set(mensajeDeError(err));
+              return of(null);
+            }),
+            finalize(() => this.cargando.set(false)),
+          );
+        }),
+        takeUntilDestroyed(),
+      )
+      .subscribe((datos) => datos && this.datos.set(datos));
   }
 
-  subtitulo(): string {
+  login(): string {
     const usuario = this.usuario();
     return usuario ? `${usuario.nombre} ${usuario.apellido} · ${formatearLogin(usuario.usuario)}` : '';
   }
 
-  cerrarModal(): void {
+  /** Cerrar con cambios sin guardar pide confirmación en el pie. */
+  cerrarModal(forzar = false): void {
+    if (this.guardando()) {
+      return;
+    }
+    if (!forzar && this.cambios() > 0 && !this.confirmarDescarte()) {
+      this.confirmarDescarte.set(true);
+      return;
+    }
+    this.confirmarDescarte.set(false);
     this.cerrar.emit(this.huboCambios);
   }
 
-  aplicar(fila: FilaPermiso, ajuste: Ajuste): void {
+  descartar(): void {
+    this.tablero()?.descartar();
+    this.confirmarDescarte.set(false);
+  }
+
+  /** Guarda en una sola petición todo lo movido en el tablero. */
+  guardar(): void {
     const usuario = this.usuario();
-    if (!usuario || this.bloqueo() || this.cambiando() !== null || fila.ajuste === ajuste) {
+    const tablero = this.tablero();
+    if (!usuario || !tablero || this.guardando() || tablero.totalCambios() === 0) {
       return;
     }
-    this.cambiando.set(fila.permiso.id);
-    const peticion$: Observable<unknown> =
-      ajuste === 'heredar'
-        ? this.usuariosApi.quitarPermiso(usuario.id, fila.permiso.id)
-        : this.usuariosApi.otorgarPermiso(usuario.id, { permisoId: fila.permiso.id, otorgado: ajuste === 'conceder' });
-
-    peticion$
-      .pipe(
-        switchMap(() => this.resolver(usuario)),
-        finalize(() => this.cambiando.set(null)),
-      )
+    const cambios = tablero.cambios();
+    this.guardando.set(true);
+    this.confirmarDescarte.set(false);
+    this.usuariosApi
+      .actualizarPermisos(usuario.id, cambios)
+      .pipe(finalize(() => this.guardando.set(false)))
       .subscribe({
-        next: (resolucion) => {
+        next: (datos) => {
           this.huboCambios = true;
-          this.overrides.update((mapa) => {
-            const copia = new Map(mapa);
-            if (ajuste === 'heredar') {
-              copia.delete(fila.permiso.id);
-            } else {
-              copia.set(fila.permiso.id, ajuste === 'conceder');
-            }
-            return copia;
-          });
-          this.resolucion.set(resolucion);
-          const titulo = { heredar: 'Ajuste eliminado: hereda de sus roles', conceder: 'Permiso concedido', denegar: 'Permiso denegado' }[ajuste];
-          this.notificaciones.info(titulo, fila.permiso.descripcion || fila.permiso.nombre);
+          if (this.usuario()?.id === usuario.id) {
+            this.datos.set(datos);
+          }
+          this.notificaciones.exito('Permisos individuales actualizados', resumenLote(formatearLogin(usuario.usuario), cambios));
         },
-        error: (err: unknown) => this.notificaciones.errorHttp('No se pudo actualizar el permiso', err),
+        error: (err: unknown) => this.notificaciones.errorHttp('No se pudieron guardar los permisos', err),
       });
   }
+}
 
-  cargar(usuario: Usuario = this.usuario()!): void {
-    this.huboCambios = false;
-    this.busqueda.set('');
-    this.filtro.set('todos');
-    this.error.set(false);
-    this.cargando.set(true);
-    forkJoin({
-      catalogo: this.permisosApi.listar(),
-      overrides: this.usuariosApi.permisos(usuario.id),
-      resolucion: this.resolver(usuario),
-    })
-      .pipe(finalize(() => this.cargando.set(false)))
-      .subscribe({
-        next: ({ catalogo, overrides, resolucion }) => {
-          this.catalogo.set(catalogo);
-          this.overrides.set(new Map(overrides.map((item) => [item.permisoId, item.otorgado])));
-          this.resolucion.set(resolucion);
-        },
-        error: (err: unknown) => {
-          this.error.set(true);
-          this.notificaciones.errorHttp('No se pudieron cargar los permisos', err);
-        },
-      });
-  }
-
-  /** Estado final (/finales) y roles de origen de cada permiso concedido por rol. */
-  private resolver(usuario: Usuario): Observable<Resolucion> {
-    return forkJoin({
-      finales: this.usuariosApi.resolucionFinales(usuario.id),
-      efectivos: this.usuariosApi.resolucionEfectivos(usuario.id),
-    }).pipe(
-      switchMap(({ finales, efectivos }) =>
-        this.rolesDeOrigen(usuario, efectivos).pipe(map((rolesPorPermiso) => ({ finales, rolesPorPermiso }))),
-      ),
-    );
-  }
-
-  /**
-   * Usa `roles` de /efectivos; si el backend aún no lo envía, lo deduce
-   * cruzando los roles activos del usuario con los permisos de cada rol.
-   */
-  private rolesDeOrigen(usuario: Usuario, efectivos: PermisoEfectivo[]): Observable<Map<number, string[]>> {
-    const deRol = efectivos.filter((fila) => fila.origen === 'ROL' && fila.otorgado);
-    if (deRol.every((fila) => Array.isArray(fila.roles))) {
-      return of(new Map(deRol.map((fila) => [fila.permisoId, fila.roles ?? []])));
-    }
-    return this.usuariosApi.roles(usuario.id).pipe(
-      switchMap((roles) => {
-        const activos = roles.filter((rol) => rol.activo);
-        if (activos.length === 0) {
-          return of(new Map<number, string[]>());
-        }
-        return forkJoin(activos.map((rol) => this.rolesApi.permisos(rol.id).pipe(map((permisos) => ({ rol, permisos }))))).pipe(
-          map((pares) => {
-            const mapa = new Map<number, string[]>();
-            for (const { rol, permisos } of pares) {
-              for (const permiso of permisos) {
-                mapa.set(permiso.id, [...(mapa.get(permiso.id) ?? []), rol.nombre]);
-              }
-            }
-            return mapa;
-          }),
-        );
-      }),
-    );
-  }
-
-  private explicar(permiso: Permiso, permitido: boolean, ajuste: Ajuste, roles: string[]): string {
-    if (ajuste === 'denegar') {
-      return 'Bloqueado: denegado explícitamente a este usuario (la denegación prevalece sobre cualquier rol).';
-    }
-    if (!permiso.activo) {
-      return 'Sin efecto: el permiso está inactivo.';
-    }
-    if (permitido && roles.length) {
-      const extra = ajuste === 'conceder' ? ' y además concedido individualmente' : '';
-      return `Permitido: concedido por ${roles.length === 1 ? 'el rol' : 'los roles'} ${roles.join(', ')}${extra}.`;
-    }
-    if (permitido && ajuste === 'conceder') {
-      return 'Permitido: concedido individualmente (ningún rol lo otorga).';
-    }
-    if (permitido) {
-      return 'Permitido.';
-    }
-    return 'Sin acceso: ningún rol activo lo concede.';
-  }
+/** «@ana · 2 concedidos, 1 denegado y 1 devuelto a su rol». */
+function resumenLote(destino: string, { conceder, denegar, heredar }: CambiosAjustes): string {
+  const partes = [
+    conceder.length ? `${conceder.length} ${conceder.length === 1 ? 'concedido' : 'concedidos'}` : null,
+    denegar.length ? `${denegar.length} ${denegar.length === 1 ? 'denegado' : 'denegados'}` : null,
+    heredar.length ? `${heredar.length} ${heredar.length === 1 ? 'devuelto a su rol' : 'devueltos a su rol'}` : null,
+  ].filter((p): p is string => p !== null);
+  const ultimo = partes.pop();
+  return `${destino} · ${partes.length ? `${partes.join(', ')} y ${ultimo}` : ultimo}`;
 }

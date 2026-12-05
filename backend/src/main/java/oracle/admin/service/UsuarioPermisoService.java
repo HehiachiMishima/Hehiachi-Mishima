@@ -1,17 +1,24 @@
 package oracle.admin.service;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import oracle.admin.model.Permiso;
 import oracle.admin.model.Usuario;
 import oracle.admin.model.UsuarioPermiso;
 import oracle.admin.repository.PermisoRepository;
+import oracle.admin.repository.TableroAccesosRepository;
+import oracle.admin.repository.TableroAccesosRepository.PermisoBasico;
 import oracle.admin.repository.UsuarioPermisoRepository;
 import oracle.admin.repository.UsuarioRepository;
 import oracle.admin.request.UsuarioPermisoOverrideRequest;
+import oracle.admin.request.UsuarioPermisosLoteRequest;
+import oracle.admin.response.PermisoDelUsuarioResponse;
 import oracle.admin.response.PermisoResponse;
+import oracle.admin.response.PermisosUsuarioTableroResponse;
 import oracle.admin.response.UsuarioPermisoResponse;
 import oracle.auditoria.AccionAuditoria;
 import oracle.auditoria.ContextoAuditoria;
@@ -24,6 +31,7 @@ import oracle.common.exception.RecursoNoEncontradoException;
 import oracle.common.response.ApiResponse;
 import oracle.common.security.AutorizacionCache;
 import oracle.common.support.ActorActual;
+import oracle.common.support.Listas;
 import oracle.common.support.Trazas;
 import org.springframework.stereotype.Service;
 
@@ -45,6 +53,7 @@ public class UsuarioPermisoService {
     private final Protecciones protecciones;
     private final GuardiaPrivilegios guardia;
     private final RegistroAuditoria auditoria;
+    private final TableroAccesosRepository tableros;
 
     public UsuarioPermisoService(
             UsuarioRepository usuarioRepository,
@@ -54,7 +63,8 @@ public class UsuarioPermisoService {
             Transacciones transacciones,
             Protecciones protecciones,
             GuardiaPrivilegios guardia,
-            RegistroAuditoria auditoria) {
+            RegistroAuditoria auditoria,
+            TableroAccesosRepository tableros) {
         this.usuarioRepository = usuarioRepository;
         this.permisoRepository = permisoRepository;
         this.usuarioPermisoRepository = usuarioPermisoRepository;
@@ -63,6 +73,109 @@ public class UsuarioPermisoService {
         this.protecciones = protecciones;
         this.guardia = guardia;
         this.auditoria = auditoria;
+        this.tableros = tableros;
+    }
+
+    /** Un cambio del lote: el permiso, su ajuste antes (null = hereda) y despues. */
+    private record Cambio(PermisoBasico permiso, Boolean antes, Boolean despues) {
+    }
+
+    /**
+     * Tablero de ajustes individuales: cada permiso con lo que le dan sus roles,
+     * su ajuste y si quien mira puede cambiarlo (debe tener el permiso).
+     */
+    public ApiResponse<PermisosUsuarioTableroResponse> tablero(Long usuarioId) {
+        Long actor = ActorActual.id();
+        var tablero = Trazas.medir(log, "UsuarioPermisoService.tablero", () -> transacciones.consultar(() ->
+                armarTablero(obtenerUsuario(usuarioId), guardia.actor(actor))));
+        return ApiResponse.ok("Tablero de permisos del usuario.", tablero);
+    }
+
+    /**
+     * Guarda de una vez los ajustes del tablero: concede, deniega o devuelve a
+     * su rol, con las mismas reglas que otorgar/eliminar, todo o nada. Lo que ya
+     * estaba asi no cuenta como cambio. Devuelve el tablero actualizado.
+     */
+    public ApiResponse<PermisosUsuarioTableroResponse> actualizarLote(Long usuarioId,
+                                                                      UsuarioPermisosLoteRequest peticion) {
+        Long actor = ActorActual.id();
+        ContextoAuditoria ctx = ContextoAuditoria.actual();
+        Set<Long> conceder = Lotes.unicos(peticion.conceder());
+        Set<Long> denegar = Lotes.unicos(peticion.denegar());
+        Set<Long> heredar = Lotes.unicos(peticion.heredar());
+        Lotes.exigirCambios(conceder.size() + denegar.size() + heredar.size());
+        Lotes.exigirDisjuntos(conceder, "conceder", denegar, "denegar");
+        Lotes.exigirDisjuntos(conceder, "conceder", heredar, "heredar");
+        Lotes.exigirDisjuntos(denegar, "denegar", heredar, "heredar");
+        return Trazas.medir(log, "UsuarioPermisoService.actualizarLote", () -> transacciones.ejecutar(() -> {
+            Usuario usuario = obtenerUsuario(usuarioId);
+            tableros.bloquearUsuario(usuarioId);
+            verificarNoProtegido(usuario);
+            Protecciones.verificarNoAutoGestion(usuarioId, actor);
+            GuardiaPrivilegios.Actor quien = guardia.actor(actor);
+            GuardiaPrivilegios.lanzarSi(guardia.motivoAutoridadSobre(quien, usuarioId));
+
+            Set<Long> pedidos = Lotes.union(Lotes.union(conceder, denegar), heredar);
+            Map<Long, PermisoBasico> permisos = Lotes.exigirExistentes(pedidos,
+                    tableros.permisosPorId(pedidos), PermisoBasico::id, "permiso");
+            Map<Long, Boolean> actuales = tableros.ajustes(usuarioId);
+            List<Cambio> cambios = new ArrayList<>();
+            for (Long id : conceder) {
+                if (!Boolean.TRUE.equals(actuales.get(id))) {
+                    cambios.add(new Cambio(permisos.get(id), actuales.get(id), Boolean.TRUE));
+                }
+            }
+            for (Long id : denegar) {
+                if (!Boolean.FALSE.equals(actuales.get(id))) {
+                    cambios.add(new Cambio(permisos.get(id), actuales.get(id), Boolean.FALSE));
+                }
+            }
+            for (Long id : heredar) {
+                if (actuales.containsKey(id)) {
+                    cambios.add(new Cambio(permisos.get(id), actuales.get(id), null));
+                }
+            }
+            for (Cambio c : cambios) {
+                GuardiaPrivilegios.lanzarSi(GuardiaPrivilegios.faltante(quien::tiene, List.of(c.permiso().nombre())));
+            }
+            if (cambios.isEmpty()) {
+                return ApiResponse.ok("Sin cambios: el usuario ya estaba así.", armarTablero(usuario, quien));
+            }
+
+            List<Long> concedidos = ids(cambios, Boolean.TRUE);
+            List<Long> denegados = ids(cambios, Boolean.FALSE);
+            List<Long> heredados = ids(cambios, null);
+            if (!concedidos.isEmpty()) {
+                tableros.fijarAjustes(usuarioId, concedidos, true, actor);
+            }
+            if (!denegados.isEmpty()) {
+                tableros.fijarAjustes(usuarioId, denegados, false, actor);
+            }
+            if (!heredados.isEmpty()) {
+                tableros.borrarAjustes(usuarioId, heredados);
+            }
+            autorizacionCache.invalidar(usuarioId);
+
+            for (Cambio c : cambios) {
+                String entidadId = usuarioId + ":" + c.permiso().id();
+                Map<String, Object> antes = c.antes() == null ? null : Detalle.de("usuario", usuario.getUsuario(),
+                        "permiso", c.permiso().nombre(), "otorgado", c.antes());
+                if (c.despues() == null) {
+                    auditoria.exito(ctx, AccionAuditoria.OVERRIDE_ELIMINADO, EntidadAuditoria.USUARIO_PERMISO,
+                            entidadId, Detalle.baja(antes));
+                } else {
+                    auditoria.exito(ctx, AccionAuditoria.OVERRIDE_ESTABLECIDO, EntidadAuditoria.USUARIO_PERMISO,
+                            entidadId, Detalle.cambio(c.antes() == null ? null : Detalle.de("otorgado", c.antes()),
+                                    Detalle.de("usuario", usuario.getUsuario(), "permiso", c.permiso().nombre(),
+                                            "otorgado", c.despues())));
+                }
+            }
+            String mensaje = "Ajustes guardados: " + Lotes.resumen(
+                    Lotes.cuenta(concedidos.size(), "concedido", "concedidos"),
+                    Lotes.cuenta(denegados.size(), "denegado", "denegados"),
+                    Lotes.cuenta(heredados.size(), "devuelto a su rol", "devueltos a su rol")) + ".";
+            return ApiResponse.ok(mensaje, armarTablero(usuario, quien));
+        }));
     }
 
     /** Crear o actualizar el override del permiso para el usuario. */
@@ -171,6 +284,37 @@ public class UsuarioPermisoService {
         return ApiResponse.ok("Permisos con ajuste individual del usuario.", lista);
     }
 
+    private static List<Long> ids(List<Cambio> cambios, Boolean despues) {
+        return cambios.stream()
+                .filter(c -> despues == null ? c.despues() == null : despues.equals(c.despues()))
+                .map(c -> c.permiso().id())
+                .toList();
+    }
+
+    private PermisosUsuarioTableroResponse armarTablero(Usuario usuario, GuardiaPrivilegios.Actor quien) {
+        List<PermisoDelUsuarioResponse> permisos = tableros.permisosParaUsuario(usuario.getId()).stream()
+                .map(f -> new PermisoDelUsuarioResponse(f.id(), f.nombre(), f.descripcion(), f.activo(),
+                        f.roles() != null, f.roles(), f.excepcion(), quien.tiene(f.nombre())))
+                .toList();
+        Listas.avisarSiCorto(log, permisos.size(), "UsuarioPermisoService.tablero");
+        return new PermisosUsuarioTableroResponse(usuario.getId(), usuario.getUsuario(),
+                bloqueo(usuario, quien), permisos);
+    }
+
+    /** Por que quien mira no puede cambiar ningun ajuste de este usuario (null = puede). */
+    private String bloqueo(Usuario usuario, GuardiaPrivilegios.Actor quien) {
+        if (!quien.tiene("ASIGNAR_PERMISOS")) {
+            return "No tienes permiso para modificar ajustes individuales.";
+        }
+        if (protecciones.esUsuarioProtegido(usuario.getUsuario())) {
+            return motivoProtegido(usuario);
+        }
+        if (Protecciones.esAutoGestion(usuario.getId(), quien.id())) {
+            return Protecciones.AUTO_GESTION;
+        }
+        return guardia.motivoAutoridadSobre(quien, usuario.getId());
+    }
+
     private Usuario obtenerUsuario(Long id) {
         return usuarioRepository.findById(id)
                 .orElseThrow(() -> new RecursoNoEncontradoException("No existe el usuario con id " + id + "."));
@@ -178,8 +322,12 @@ public class UsuarioPermisoService {
 
     private void verificarNoProtegido(Usuario usuario) {
         if (protecciones.esUsuarioProtegido(usuario.getUsuario())) {
-            throw new OperacionNoPermitidaException("El usuario '" + usuario.getUsuario()
-                    + "' está protegido: no se le pueden conceder ni quitar permisos individuales.");
+            throw new OperacionNoPermitidaException(motivoProtegido(usuario));
         }
+    }
+
+    private static String motivoProtegido(Usuario usuario) {
+        return "El usuario '" + usuario.getUsuario()
+                + "' está protegido: no se le pueden conceder ni quitar permisos individuales.";
     }
 }

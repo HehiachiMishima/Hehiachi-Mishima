@@ -206,7 +206,7 @@
       <ui-icon name="shieldCheck" [size]="16" /> Roles
     </button>
     <button *hasPermiso="permisos.VER_PERMISOS" appMenuItem (cdkMenuItemTriggered)="abrirPermisos(usuario)">
-      <ui-icon name="key" [size]="16" /> Permisos efectivos
+      <ui-icon name="key" [size]="16" /> Permisos individuales
     </button>
     <button *hasPermiso="permisos.MODIFICAR_USUARIOS" appMenuItem [disabled]="!!bloqueoEdicion(usuario)"
       (cdkMenuItemTriggered)="abrirEditar(usuario)">
@@ -509,9 +509,5 @@
 />
 
 <app-roles-usuario [usuario]="rolesDe()" (cerrar)="alCerrarAccesos($event)" />
-<app-permisos-usuario
-  [usuario]="permisosDe()"
-  [bloqueo]="permisosDe() ? bloqueoOverrides(permisosDe()!) : null"
-  (cerrar)="alCerrarAccesos($event)"
-/>
+<app-permisos-usuario [usuario]="permisosDe()" (cerrar)="alCerrarAccesos($event)" />
 <app-restablecer-contrasena [usuario]="restablecerDe()" (cerrar)="restablecerDe.set(null)" />

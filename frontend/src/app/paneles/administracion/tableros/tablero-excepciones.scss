@@ -1,0 +1,111 @@
+@use 'design' as d;
+
+/*
+ * Tablero de permisos individuales. Usa la barra, los atajos, el catálogo por acción, la columna
+ * del destino y las fichas de tablero.scss; aquí solo lo propio: la columna de la derecha partida
+ * en «Concedidos» (tono correcto) y «Denegados» (tono error), el estado arriba de cada ficha y el
+ * resumen de permisos efectivos. Los tonos son los de los badges: fondo suave y texto del tono.
+ */
+
+/* ---------- Resumen: efectivos · del rol · +concedidos · −denegados ---------- */
+.te-resumen {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px d.space('2');
+  @include d.type('body-00');
+  color: d.color('text-muted');
+  font-variant-numeric: tabular-nums;
+
+  strong {
+    color: d.color('text-strong');
+  }
+
+  &__mas,
+  &__menos {
+    padding: 0 d.space('2');
+    @include d.type('mono-00');
+    line-height: d.layout('badge-height');
+  }
+
+  &__mas {
+    color: d.color('success');
+    background: d.color('success-soft');
+  }
+
+  &__menos {
+    color: d.color('danger');
+    background: d.color('danger-soft');
+  }
+}
+
+/* ---------- Columna de excepciones: dos zonas, cada una con su scroll ---------- */
+.te-excepciones {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  gap: d.space('2');
+  min-width: 0;
+  min-height: 0;
+}
+
+.te-zona__etiqueta {
+  padding: 0 d.space('2');
+  @include d.type('mono-00-caps');
+  line-height: d.layout('badge-height');
+  white-space: nowrap; /* responsive:ok dos palabras cortas fijas */
+}
+
+.te-zona--concedidos .te-zona__etiqueta {
+  color: d.color('success');
+  background: d.color('success-soft');
+}
+
+.te-zona--denegados .te-zona__etiqueta {
+  color: d.color('danger');
+  background: d.color('danger-soft');
+}
+
+.te-vacio {
+  min-height: 4rem;
+}
+
+/* ---------- Estado arriba de la ficha ---------- */
+.te-estado--concedido {
+  color: d.color('success');
+  background: d.color('success-soft');
+}
+
+.te-estado--denegado {
+  color: d.color('danger');
+  background: d.color('danger-soft');
+}
+
+.te-ficha--concedido:not(.tp-ficha--movida) {
+  border-color: d.color('success');
+}
+
+// Denegado: borde y etiqueta tachada (lo pierde aunque su rol lo dé).
+.te-ficha--denegado {
+  &:not(.tp-ficha--movida) {
+    border-color: d.color('danger');
+  }
+
+  .tp-ficha__codigo {
+    text-decoration: line-through;
+    text-decoration-thickness: 1px;
+  }
+}
+
+/* ---------- Apilado (debajo de lg): las excepciones arriba, luego el catálogo ---------- */
+@include d.bp-down('lg') {
+  .te-excepciones {
+    grid-template-rows: none;
+    order: -1;
+  }
+}
+
+@media (forced-colors: active) {
+  .te-ficha--denegado .tp-ficha__codigo {
+    text-decoration-style: double;
+  }
+}

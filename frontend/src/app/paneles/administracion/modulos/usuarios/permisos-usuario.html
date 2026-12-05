@@ -1,82 +1,30 @@
-<ui-modal [abierto]="!!usuario()" ancho="lg" titulo="Permisos individuales" [subtitulo]="subtitulo()" (cerrar)="cerrarModal()">
-  <p class="modal-hint">
-    Un usuario recibe los permisos de sus roles. Puedes <strong>conceder</strong> o <strong>denegar</strong> permisos
-    concretos; una denegación siempre prevalece. <strong>Heredar</strong> elimina el ajuste individual.
-  </p>
-  @if (bloqueo(); as motivo) {
-    <app-notice tone="warning" id="pu-bloqueo" class="pu-bloqueo">{{ motivo }}</app-notice>
-  }
-
+<ui-modal [abierto]="!!usuario()" titulo="Permisos individuales" [subtitulo]="login()" ancho="xl" (cerrar)="cerrarModal()">
   @if (cargando()) {
     <div class="loading" role="status"><span class="ui-spinner" aria-hidden="true"></span> Cargando permisos…</div>
-  } @else if (error()) {
-    <ui-empty icono="alerta" titulo="No se pudieron cargar los permisos" mensaje="Inténtalo de nuevo.">
-      <button type="button" appButton variant="secondary" size="sm" (click)="cargar()">
-        <ui-icon name="refresh" [size]="16" /> Reintentar
-      </button>
-    </ui-empty>
-  } @else if (catalogo().length === 0) {
-    <ui-empty icono="permisos" titulo="Sin permisos" mensaje="No hay permisos en el catálogo." />
-  } @else {
-    <div class="perm-panel">
-      <div class="perm-toolbar" role="search">
-        <app-search-field
-          label="Filtrar permisos del usuario"
-          placeholder="Buscar permiso…"
-          [value]="busqueda()"
-          (valueChange)="busqueda.set($event)"
-        />
-      </div>
-
-      <app-segmented label="Mostrar" [options]="opcionesFiltro()" [(value)]="filtro" />
-
-      <div class="perm-summary" role="status">
-        <app-badge tone="accent">{{ totalPermitidos() }} permitidos</app-badge>
-        <app-badge tone="success">{{ totalConcedidos() }} concedidos individualmente</app-badge>
-        <app-badge tone="danger">{{ totalDenegados() }} denegados individualmente</app-badge>
-        <span>· {{ visibles().length }} en la lista</span>
-      </div>
-
-      @if (visibles().length === 0) {
-        <ui-empty icono="search" titulo="Sin resultados" mensaje="Ningún permiso coincide con el filtro." />
-      } @else {
-        <ul class="perm-list">
-          @for (fila of visibles(); track fila.permiso.id) {
-            <li class="perm-item" [class.perm-item--permitido]="fila.permitido" [class.perm-item--bloqueado]="!fila.permitido">
-              <span class="perm-item__text">
-                <span class="perm-item__resultado">
-                  <ui-icon [name]="fila.permitido ? 'check' : 'lock'" [size]="12" />
-                  {{ fila.permitido ? 'Permitido' : 'Bloqueado' }}
-                </span>
-                <span class="perm-item__name" [id]="'pu-nombre-' + fila.permiso.id">{{ fila.permiso.descripcion || fila.permiso.nombre }}</span>
-                @if (fila.permiso.descripcion) {
-                  <span class="perm-item__code">{{ fila.permiso.nombre }}</span>
-                }
-                <span class="perm-item__porque" [id]="'pu-porque-' + fila.permiso.id">Por qué: {{ fila.porque }}</span>
-              </span>
-
-              <div class="perm-seg" role="group" [attr.aria-labelledby]="'pu-nombre-' + fila.permiso.id">
-                @for (opcion of ajustes; track opcion.id) {
-                  <button
-                    type="button"
-                    [class]="'perm-seg__btn perm-seg__btn--' + opcion.clase"
-                    [class.perm-seg__btn--on]="fila.ajuste === opcion.id"
-                    [attr.aria-pressed]="fila.ajuste === opcion.id"
-                    [attr.aria-disabled]="cambiando() === fila.permiso.id || !!bloqueo() || null"
-                    [attr.aria-describedby]="bloqueo() ? 'pu-bloqueo' : 'pu-porque-' + fila.permiso.id"
-                    (click)="aplicar(fila, opcion.id)"
-                  >
-                    {{ opcion.etiqueta }}
-                  </button>
-                }
-              </div>
-            </li>
-          }
-        </ul>
-      }
-    </div>
+  } @else if (error(); as mensaje) {
+    <ui-empty icono="alerta" titulo="No se pudo cargar" [mensaje]="mensaje" />
+  } @else if (datos(); as t) {
+    @if (t.permisos.length === 0) {
+      <ui-empty icono="permisos" titulo="Sin permisos" mensaje="No hay permisos en el catálogo." />
+    } @else {
+      <app-tablero-excepciones
+        class="tablero-modal"
+        [permisos]="t.permisos"
+        [nombreUsuario]="nombreUsuario()"
+        [bloqueo]="t.bloqueo"
+        [guardando]="guardando()"
+      />
+    }
   }
-  <div modal-footer class="modal-foot">
-    <button type="button" appButton (click)="cerrarModal()">Cerrar</button>
-  </div>
+  <app-pie-cambios
+    modal-footer
+    class="modal-foot"
+    [cambios]="cambios()"
+    [guardando]="guardando()"
+    [confirmando]="confirmarDescarte()"
+    (descartar)="descartar()"
+    (guardar)="guardar()"
+    (seguir)="confirmarDescarte.set(false)"
+    (cerrar)="cerrarModal(true)"
+  />
 </ui-modal>
