@@ -7,7 +7,7 @@
   "rutas": [
     {
       "path": "/admin/usuarios",
-      "esperar": "[aria-label='Acciones de @alejandra.maria.fernanda.gutierrez.villanueva.santisteban']",
+      "esperar": "[aria-label='Acciones de @alejandra.fernanda.gutierrez.villanueva.y.santiago']",
       "archivos": ["src/app/paneles/administracion/modulos/usuarios/**", "src/app/paneles/administracion/tableros/**"],
       "principal": ".ui-table",
       "contenedor": "main",
@@ -15,7 +15,7 @@
         {
           "nombre": "roles-usuario",
           "pasos": [
-            { "click": "[aria-label='Acciones de @alejandra.maria.fernanda.gutierrez.villanueva.santisteban']" },
+            { "click": "[aria-label='Acciones de @alejandra.fernanda.gutierrez.villanueva.y.santiago']" },
             { "click": "[role=menuitem]:has-text('Roles')" },
             { "waitFor": "app-tablero-roles [data-ficha]" },
             { "wait": 300 }
@@ -24,7 +24,7 @@
         {
           "nombre": "roles-usuario-cambios",
           "pasos": [
-            { "click": "[aria-label='Acciones de @alejandra.maria.fernanda.gutierrez.villanueva.santisteban']" },
+            { "click": "[aria-label='Acciones de @alejandra.fernanda.gutierrez.villanueva.y.santiago']" },
             { "click": "[role=menuitem]:has-text('Roles')" },
             { "waitFor": "app-tablero-roles [data-ficha]" },
             { "click": "app-tablero-roles [data-zona=catalogo] [data-ficha]" },
@@ -35,7 +35,7 @@
         {
           "nombre": "permisos-usuario",
           "pasos": [
-            { "click": "[aria-label='Acciones de @alejandra.maria.fernanda.gutierrez.villanueva.santisteban']" },
+            { "click": "[aria-label='Acciones de @alejandra.fernanda.gutierrez.villanueva.y.santiago']" },
             { "click": "[role=menuitem]:has-text('Permisos')" },
             { "waitFor": "app-tablero-excepciones [data-ficha]" },
             { "wait": 300 }
@@ -44,7 +44,7 @@
         {
           "nombre": "permisos-usuario-cambios",
           "pasos": [
-            { "click": "[aria-label='Acciones de @alejandra.maria.fernanda.gutierrez.villanueva.santisteban']" },
+            { "click": "[aria-label='Acciones de @alejandra.fernanda.gutierrez.villanueva.y.santiago']" },
             { "click": "[role=menuitem]:has-text('Permisos')" },
             { "waitFor": "app-tablero-excepciones [data-ficha]" },
             { "click": "app-tablero-excepciones [data-zona=catalogo] [data-ficha]" },
@@ -56,7 +56,7 @@
     },
     {
       "path": "/admin/roles",
-      "esperar": "[aria-label='Acciones del rol SUPERVISOR_DE_OPERACIONES_LOGISTICAS_Y_CONTROL_DE_INVENTARIOS_REGIONALES']",
+      "esperar": "[aria-label='Acciones del rol SUPERVISOR_DE_OPERACIONES_LOGISTICAS_Y_INVENTARIOS']",
       "archivos": ["src/app/paneles/administracion/modulos/roles/**", "src/app/paneles/administracion/tableros/**"],
       "principal": ".ui-table",
       "contenedor": "main",
@@ -64,7 +64,7 @@
         {
           "nombre": "permisos-rol",
           "pasos": [
-            { "click": "[aria-label='Acciones del rol SUPERVISOR_DE_OPERACIONES_LOGISTICAS_Y_CONTROL_DE_INVENTARIOS_REGIONALES']" },
+            { "click": "[aria-label='Acciones del rol SUPERVISOR_DE_OPERACIONES_LOGISTICAS_Y_INVENTARIOS']" },
             { "click": "[role=menuitem]:has-text('Permisos del rol')" },
             { "waitFor": "app-tablero-permisos [data-ficha]" },
             { "wait": 300 }
@@ -73,7 +73,7 @@
         {
           "nombre": "permisos-rol-cambios",
           "pasos": [
-            { "click": "[aria-label='Acciones del rol SUPERVISOR_DE_OPERACIONES_LOGISTICAS_Y_CONTROL_DE_INVENTARIOS_REGIONALES']" },
+            { "click": "[aria-label='Acciones del rol SUPERVISOR_DE_OPERACIONES_LOGISTICAS_Y_INVENTARIOS']" },
             { "click": "[role=menuitem]:has-text('Permisos del rol')" },
             { "waitFor": "app-tablero-permisos [data-ficha]" },
             { "click": "app-tablero-permisos [data-zona=catalogo] [data-ficha]" },
@@ -84,7 +84,7 @@
         {
           "nombre": "permisos-rol-cerrar",
           "pasos": [
-            { "click": "[aria-label='Acciones del rol SUPERVISOR_DE_OPERACIONES_LOGISTICAS_Y_CONTROL_DE_INVENTARIOS_REGIONALES']" },
+            { "click": "[aria-label='Acciones del rol SUPERVISOR_DE_OPERACIONES_LOGISTICAS_Y_INVENTARIOS']" },
             { "click": "[role=menuitem]:has-text('Permisos del rol')" },
             { "waitFor": "app-tablero-permisos [data-ficha]" },
             { "click": "app-tablero-permisos [data-zona=catalogo] [data-ficha]" },

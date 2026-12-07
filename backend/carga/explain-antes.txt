@@ -1,0 +1,178 @@
+SET
+Q1 rolesParaUsuario
+                                                                                  QUERY PLAN                                                                                  
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1302.80..32398.55 rows=300 width=118) (actual time=10.981..94.397 rows=300 loops=1)
+   Buffers: shared hit=4619
+   ->  Result  (cost=1302.80..32398.55 rows=300 width=118) (actual time=10.980..94.371 rows=300 loops=1)
+         Buffers: shared hit=4619
+         ->  Sort  (cost=1302.80..1303.55 rows=300 width=109) (actual time=10.511..10.554 rows=300 loops=1)
+               Sort Key: r.nombre
+               Sort Method: quicksort  Memory: 637kB
+               Buffers: shared hit=111
+               ->  GroupAggregate  (cost=1161.35..1290.45 rows=300 width=109) (actual time=8.688..9.829 rows=300 loops=1)
+                     Group Key: r.id
+                     Buffers: shared hit=108
+                     ->  Sort  (cost=1161.35..1192.50 rows=12460 width=65) (actual time=8.612..8.914 rows=12460 loops=1)
+                           Sort Key: r.id, p.nombre
+                           Sort Method: quicksort  Memory: 1476kB
+                           Buffers: shared hit=108
+                           ->  Hash Left Join  (cost=31.00..313.76 rows=12460 width=65) (actual time=0.223..3.170 rows=12460 loops=1)
+                                 Hash Cond: (rp.permiso_id = p.id)
+                                 Buffers: shared hit=105
+                                 ->  Hash Right Join  (cost=11.75..261.52 rows=12460 width=53) (actual time=0.101..2.107 rows=12460 loops=1)
+                                       Hash Cond: (rp.rol_id = r.id)
+                                       Buffers: shared hit=97
+                                       ->  Seq Scan on roles_permisos rp  (cost=0.00..216.60 rows=12460 width=16) (actual time=0.002..0.729 rows=12460 loops=1)
+                                             Buffers: shared hit=92
+                                       ->  Hash  (cost=8.00..8.00 rows=300 width=45) (actual time=0.065..0.066 rows=300 loops=1)
+                                             Buckets: 1024  Batches: 1  Memory Usage: 32kB
+                                             Buffers: shared hit=5
+                                             ->  Seq Scan on roles r  (cost=0.00..8.00 rows=300 width=45) (actual time=0.004..0.018 rows=300 loops=1)
+                                                   Buffers: shared hit=5
+                                 ->  Hash  (cost=13.00..13.00 rows=500 width=28) (actual time=0.112..0.112 rows=500 loops=1)
+                                       Buckets: 1024  Batches: 1  Memory Usage: 40kB
+                                       Buffers: shared hit=8
+                                       ->  Seq Scan on permisos p  (cost=0.00..13.00 rows=500 width=28) (actual time=0.007..0.056 rows=500 loops=1)
+                                             Buffers: shared hit=8
+         SubPlan 2
+           ->  Index Only Scan using usuarios_roles_pkey on usuarios_roles ur  (cost=0.42..4.50 rows=4 width=8) (actual time=0.318..0.318 rows=4 loops=1)
+                 Index Cond: (usuario_id = 100000)
+                 Heap Fetches: 0
+                 Buffers: shared hit=7
+         SubPlan 3
+           ->  Aggregate  (cost=99.18..99.19 rows=1 width=8) (actual time=0.278..0.278 rows=1 loops=300)
+                 Buffers: shared hit=4501
+                 ->  Index Only Scan using idx_usuarios_roles_rol on usuarios_roles ur_1  (cost=0.42..93.34 rows=2338 width=0) (actual time=0.006..0.216 rows=2330 loops=300)
+                       Index Cond: (rol_id = r.id)
+                       Heap Fetches: 0
+                       Buffers: shared hit=4501
+ Planning:
+   Buffers: shared hit=254
+ Planning Time: 2.051 ms
+ Execution Time: 94.695 ms
+(49 rows)
+
+Q2 permisosParaUsuario
+                                                                                                        QUERY PLAN                                                                                                         
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=104.01..105.26 rows=500 width=84) (actual time=0.544..0.576 rows=500 loops=1)
+   Buffers: shared hit=36
+   ->  Sort  (cost=104.01..105.26 rows=500 width=84) (actual time=0.544..0.557 rows=500 loops=1)
+         Sort Key: p.nombre
+         Sort Method: quicksort  Memory: 87kB
+         Buffers: shared hit=36
+         ->  Hash Left Join  (cost=63.73..81.59 rows=500 width=84) (actual time=0.241..0.327 rows=500 loops=1)
+               Hash Cond: (p.id = up.permiso_id)
+               Buffers: shared hit=36
+               ->  Hash Left Join  (cost=53.63..70.17 rows=500 width=83) (actual time=0.195..0.251 rows=500 loops=1)
+                     Hash Cond: (p.id = "*SELECT* 1".permiso_id)
+                     Buffers: shared hit=33
+                     ->  Seq Scan on permisos p  (cost=0.00..13.00 rows=500 width=51) (actual time=0.003..0.019 rows=500 loops=1)
+                           Buffers: shared hit=8
+                     ->  Hash  (cost=51.56..51.56 rows=166 width=40) (actual time=0.189..0.190 rows=120 loops=1)
+                           Buckets: 1024  Batches: 1  Memory Usage: 19kB
+                           Buffers: shared hit=25
+                           ->  Subquery Scan on "*SELECT* 1"  (cost=46.58..51.56 rows=166 width=40) (actual time=0.148..0.179 rows=120 loops=1)
+                                 Buffers: shared hit=25
+                                 ->  GroupAggregate  (cost=46.58..49.90 rows=166 width=81) (actual time=0.148..0.172 rows=120 loops=1)
+                                       Group Key: rp.permiso_id
+                                       Buffers: shared hit=25
+                                       ->  Sort  (cost=46.58..46.99 rows=166 width=34) (actual time=0.146..0.150 rows=120 loops=1)
+                                             Sort Key: rp.permiso_id, r.nombre
+                                             Sort Method: quicksort  Memory: 31kB
+                                             Buffers: shared hit=25
+                                             ->  Hash Join  (cost=23.92..40.45 rows=166 width=34) (actual time=0.082..0.131 rows=120 loops=1)
+                                                   Hash Cond: (p_1.id = rp.permiso_id)
+                                                   Buffers: shared hit=25
+                                                   ->  Seq Scan on permisos p_1  (cost=0.00..13.00 rows=500 width=8) (actual time=0.001..0.027 rows=500 loops=1)
+                                                         Filter: activo
+                                                         Buffers: shared hit=8
+                                                   ->  Hash  (cost=21.84..21.84 rows=166 width=34) (actual time=0.076..0.076 rows=120 loops=1)
+                                                         Buckets: 1024  Batches: 1  Memory Usage: 17kB
+                                                         Buffers: shared hit=17
+                                                         ->  Nested Loop  (cost=4.83..21.84 rows=166 width=34) (actual time=0.025..0.066 rows=120 loops=1)
+                                                               Buffers: shared hit=17
+                                                               ->  Hash Join  (cost=4.54..13.32 rows=4 width=42) (actual time=0.018..0.042 rows=3 loops=1)
+                                                                     Hash Cond: (r.id = ur.rol_id)
+                                                                     Buffers: shared hit=9
+                                                                     ->  Seq Scan on roles r  (cost=0.00..8.00 rows=289 width=26) (actual time=0.002..0.016 rows=289 loops=1)
+                                                                           Filter: activo
+                                                                           Rows Removed by Filter: 11
+                                                                           Buffers: shared hit=5
+                                                                     ->  Hash  (cost=4.50..4.50 rows=4 width=16) (actual time=0.010..0.011 rows=4 loops=1)
+                                                                           Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                                           Buffers: shared hit=4
+                                                                           ->  Index Only Scan using usuarios_roles_pkey on usuarios_roles ur  (cost=0.42..4.50 rows=4 width=16) (actual time=0.007..0.008 rows=4 loops=1)
+                                                                                 Index Cond: (usuario_id = 100000)
+                                                                                 Heap Fetches: 0
+                                                                                 Buffers: shared hit=4
+                                                               ->  Index Only Scan using roles_permisos_pkey on roles_permisos rp  (cost=0.29..1.71 rows=42 width=16) (actual time=0.003..0.006 rows=40 loops=3)
+                                                                     Index Cond: (rol_id = r.id)
+                                                                     Heap Fetches: 0
+                                                                     Buffers: shared hit=8
+               ->  Hash  (cost=10.08..10.08 rows=2 width=9) (actual time=0.035..0.035 rows=2 loops=1)
+                     Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                     Buffers: shared hit=3
+                     ->  Index Scan using usuarios_permisos_pkey on usuarios_permisos up  (cost=0.29..10.08 rows=2 width=9) (actual time=0.031..0.032 rows=2 loops=1)
+                           Index Cond: (usuario_id = 100000)
+                           Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=128
+ Planning Time: 0.865 ms
+ Execution Time: 0.669 ms
+(65 rows)
+
+Q3 permisosParaRol
+                                                                                 QUERY PLAN                                                                                 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=35.41..4591.66 rows=500 width=60) (actual time=0.387..1.855 rows=500 loops=1)
+   Buffers: shared hit=1013
+   ->  Result  (cost=35.41..4591.66 rows=500 width=60) (actual time=0.387..1.835 rows=500 loops=1)
+         Buffers: shared hit=1013
+         ->  Sort  (cost=35.41..36.66 rows=500 width=51) (actual time=0.332..0.355 rows=500 loops=1)
+               Sort Key: p.nombre
+               Sort Method: quicksort  Memory: 86kB
+               Buffers: shared hit=8
+               ->  Seq Scan on permisos p  (cost=0.00..13.00 rows=500 width=51) (actual time=0.002..0.024 rows=500 loops=1)
+                     Buffers: shared hit=8
+         SubPlan 2
+           ->  Index Only Scan using roles_permisos_pkey on roles_permisos x  (cost=0.29..4.99 rows=40 width=8) (actual time=0.017..0.019 rows=40 loops=1)
+                 Index Cond: (rol_id = 2)
+                 Heap Fetches: 0
+                 Buffers: shared hit=4
+         SubPlan 3
+           ->  Aggregate  (cost=4.79..4.79 rows=1 width=8) (actual time=0.003..0.003 rows=1 loops=500)
+                 Buffers: shared hit=1001
+                 ->  Index Only Scan using idx_roles_permisos_permiso on roles_permisos x_1  (cost=0.29..4.72 rows=25 width=0) (actual time=0.001..0.002 rows=25 loops=500)
+                       Index Cond: (permiso_id = p.id)
+                       Heap Fetches: 0
+                       Buffers: shared hit=1001
+ Planning Time: 0.038 ms
+ Execution Time: 1.959 ms
+(24 rows)
+
+Q4 usuariosConRol
+                                                                          QUERY PLAN                                                                           
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=4338.70..4338.72 rows=1 width=8) (actual time=7.145..7.145 rows=1 loops=1)
+   Buffers: shared hit=548
+   ->  Index Only Scan using idx_usuarios_roles_rol on usuarios_roles  (cost=0.42..4077.92 rows=104314 width=0) (actual time=0.011..4.657 rows=101003 loops=1)
+         Index Cond: (rol_id = 2)
+         Heap Fetches: 0
+         Buffers: shared hit=548
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.019 ms
+ Execution Time: 7.154 ms
+(10 rows)
+
+Q5 nombresPermitidos
+                                                   QUERY PLAN                                                    
+-----------------------------------------------------------------------------------------------------------------
+ Function Scan on permisos_de  (cost=0.25..10.25 rows=1000 width=32) (actual time=1.064..1.067 rows=120 loops=1)
+   Buffers: shared hit=129
+ Planning Time: 0.005 ms
+ Execution Time: 1.107 ms
+(4 rows)
+

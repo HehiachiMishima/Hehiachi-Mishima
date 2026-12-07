@@ -35,7 +35,10 @@ const AREAS = ['INVENTARIO', 'FACTURACION', 'ALMACENES', 'PROVEEDORES', 'COMPRAS
 const VERBOS = ['VER', 'CREAR', 'MODIFICAR', 'ELIMINAR', 'EXPORTAR'];
 const GENERADOS = AREAS.flatMap((a) => VERBOS.map((v) => `${v}_${a}`));
 
-const NOMBRES_PERMISO = [...BASE, ...LARGOS, ...GENERADOS];
+// La base limita nombres de rol, permiso y usuario a 50 caracteres (VARCHAR(50)): el extremo real.
+const corto = (n) => n.slice(0, 50).replace(/_+$/, '');
+const NOMBRES_PERMISO = [...BASE, ...LARGOS.map(corto), ...GENERADOS];
+const NO_OTORGABLE = corto('APROBAR_SOLICITUDES_DE_ACCESO_TEMPORAL_A_DATOS_SENSIBLES');
 const INACTIVOS = new Set(['ELIMINAR_DESPACHOS', 'EXPORTAR_COMPRAS']);
 
 const PERMISOS = NOMBRES_PERMISO.map((nombre, i) => ({
@@ -52,9 +55,9 @@ const permisoPorNombre = new Map(PERMISOS.map((p) => [p.nombre, p]));
 
 const NOMBRES_ROL = [
   'ADMINISTRADOR',
-  'SUPERVISOR_DE_OPERACIONES_LOGISTICAS_Y_CONTROL_DE_INVENTARIOS_REGIONALES',
+  'SUPERVISOR_DE_OPERACIONES_LOGISTICAS_Y_INVENTARIOS',
   'AUDITOR', 'SOPORTE', 'ANALISTA_DE_DATOS', 'JEFE_DE_ALMACEN', 'OPERADOR_DE_DESPACHO',
-  'COORDINADOR_DE_COMPRAS_INTERNACIONALES_Y_PROVEEDORES_ESTRATEGICOS',
+  'COORDINADOR_DE_COMPRAS_INTERNACIONALES_Y_PROVEEDOR',
   'FACTURACION', 'MESA_DE_AYUDA', 'SEGURIDAD_INFORMATICA', 'GERENCIA_GENERAL',
   'CONTROL_DE_CALIDAD', 'RECURSOS_HUMANOS', 'TESORERIA', 'CONTABILIDAD',
   'PLANIFICACION', 'TRANSPORTE', 'ATENCION_AL_CLIENTE', 'LEGAL', 'COMERCIAL',
@@ -85,10 +88,10 @@ const SESION = {
 };
 const EXTREMO = {
   id: 2,
-  usuario: 'alejandra.maria.fernanda.gutierrez.villanueva.santisteban',
+  usuario: 'alejandra.fernanda.gutierrez.villanueva.y.santiago',
   nombre: 'Alejandra María Fernanda de los Ángeles',
   apellido: 'Gutiérrez Villanueva de la Torre y Santisteban',
-  email: 'alejandra.maria.fernanda.gutierrez.villanueva.santisteban@direccion-regional-de-logistica.ejemplo.test',
+  email: 'alejandra.fernanda.gutierrez.villanueva.y.santiago@direccion-regional-logistica.ejemplo.test',
   telefono: '+51 999 888 777',
   activo: true, creadoEn: FECHA, actualizadoEn: null, creadoPor: 1, actualizadoPor: null, protegido: false,
 };
@@ -121,7 +124,7 @@ function tableroRolesUsuario(id) {
         id: r.id, nombre: r.nombre, descripcion: r.descripcion, activo: r.activo, protegido: r.protegido,
         asignado: asignados.has(r.id), permisos: permisos.length, usuarios: (r.id * 37) % 1500,
         permisosActivos: permisos.filter((p) => !INACTIVOS.has(p)).slice(0, 40),
-        motivoDar: r.nombre === 'INTEGRACIONES_EXTERNAS' ? SIN_PERMISO('CONFIGURAR_INTEGRACIONES_CON_PROVEEDORES_DE_IDENTIDAD_EXTERNOS') : null,
+        motivoDar: r.nombre === 'INTEGRACIONES_EXTERNAS' ? SIN_PERMISO(corto('CONFIGURAR_INTEGRACIONES_CON_PROVEEDORES_DE_IDENTIDAD_EXTERNOS')) : null,
         motivoQuitar: null,
       };
     }),
@@ -141,7 +144,7 @@ function tableroPermisosUsuario(id) {
       return {
         id: p.id, nombre: p.nombre, descripcion: p.descripcion, activo: p.activo,
         porRol: deRoles.length > 0, roles: deRoles.length ? deRoles : null, excepcion,
-        otorgable: p.nombre !== 'APROBAR_SOLICITUDES_DE_ACCESO_TEMPORAL_A_DATOS_SENSIBLES',
+        otorgable: p.nombre !== NO_OTORGABLE,
       };
     }),
   };
@@ -156,7 +159,7 @@ function tableroPermisosRol(id) {
     permisos: PERMISOS.map((p) => ({
       id: p.id, nombre: p.nombre, descripcion: p.descripcion, activo: p.activo,
       asignado: asignados.has(p.nombre), roles: (p.id * 7) % 31,
-      otorgable: p.nombre !== 'APROBAR_SOLICITUDES_DE_ACCESO_TEMPORAL_A_DATOS_SENSIBLES',
+      otorgable: p.nombre !== NO_OTORGABLE,
     })),
   };
 }
